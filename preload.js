@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const channels = ['settings', 'world', 'tick', 'action', 'battery'];
 contextBridge.exposeInMainWorld('desk', {
-  onCursor: f => ipcRenderer.on('cursor', (_, p) => f(p)),
-  onAction: f => ipcRenderer.on('action', (_, a) => ['dropCan', 'showLow', 'remind'].includes(a) && f(a)),
-  onSettings: f => ipcRenderer.on('settings', (_, s) => f(s)),
+  on: (name, f) => { if (channels.includes(name)) ipcRenderer.on(name, (_, v) => f(v)); },
+  battery: b => ipcRenderer.send('battery', b),
 });

@@ -8,6 +8,35 @@ const { PI, sin, cos, min, max, abs, hypot, exp } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const wrap = a => Math.atan2(sin(a), cos(a));
 
+// Every screen has its own window, and each window runs this same simulation from the same
+// ticks and the same random numbers, so they always agree on where the car is.
+let seed = 1;
+const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+let screens = [{ x: 0, y: 0, width: innerWidth, height: innerHeight }], me = 0;
+// Screens often don't line up. If the straight line to (tx, ty) would leave them, returns the
+// spot on the shared edge to drive through instead.
+function doorway(tx, ty) {
+  const a = carScreen(), b = carScreen(tx, ty); if (a === b) return null;
+  const x = st.x * scale, y = st.z * SY * scale, right = b.x >= a.x + a.width - 2, left = b.x + b.width <= a.x + 2;
+  const fit = (v, lo, hi) => lo < hi ? clamp(v, lo, hi) : (lo + hi) / 2, past = 40;
+  if (right || left) {
+    const edge = right ? b.x : b.x + b.width, at = y + (ty - y) * clamp((edge - x) / (tx - x || 1), 0, 1);
+    const lo = max(a.y, b.y), hi = min(a.y + a.height, b.y + b.height), go = fit(at, lo + 90 * scale, hi - 40 * scale);
+    // line up on this side first, then cross
+    const step = (y > lo && y < hi ? past : -past) * (right ? 1 : -1);
+    return abs(go - at) > 1 ? { x: edge + step, y: go } : null;
+  }
+  const down = b.y >= a.y, edge = down ? b.y : b.y + b.height, at = x + (tx - x) * clamp((edge - y) / (ty - y || 1), 0, 1);
+  const lo = max(a.x, b.x), hi = min(a.x + a.width, b.x + b.width), go = fit(at, lo + 60 * scale, hi - 60 * scale);
+  const step = (x > lo && x < hi ? past : -past) * (down ? 1 : -1);
+  return abs(go - at) > 1 ? { x: go, y: edge + step } : null;
+}
+// the screen the car is on, or the closest one
+function carScreen(x = st.x * scale, y = st.z * SY * scale) {
+  const off = d => hypot(x - clamp(x, d.x, d.x + d.width), y - clamp(y, d.y, d.y + d.height));
+  return screens.reduce((a, b) => off(b) < off(a) ? b : a);
+}
+
 const canvas = document.getElementById('car');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setClearColor(0, 0);
@@ -145,23 +174,23 @@ function photographCan() {
 }
 function dropCan(x, y) {
   if (cans.length >= 5) return;
-  const W = innerWidth, H = innerHeight, m = 90 * scale;
+  const d0 = carScreen(), m = 90 * scale, L = d0.x + m, R = d0.x + d0.width - m, U = d0.y + m, D = d0.y + d0.height - m;
   if (x === undefined) {
-    const a = Math.random() * 2 * PI, d = 220 + Math.random() * 220;
+    const a = rnd() * 2 * PI, d = 220 + rnd() * 220;
     x = st.x * scale + cos(a) * d; y = st.z * SY * scale + sin(a) * d;
-    if (x < m || x > W - m) x = 2 * st.x * scale - x;
-    if (y < m || y > H - m) y = 2 * st.z * SY * scale - y;
+    if (x < L || x > R) x = 2 * st.x * scale - x;
+    if (y < U || y > D) y = 2 * st.z * SY * scale - y;
   }
-  x = clamp(x, m, W - m); y = clamp(y, m, H - 40 * scale);
+  x = clamp(x, L, R); y = clamp(y, U, D + 50 * scale);
   const el = document.createElement('div'), img = new Image(), sh = document.createElement('i');
   img.src = canPic; el.className = 'can'; el.append(sh, img); document.body.append(el);
-  cans.push({ el, img, sh, x: x / scale, z: y / SY / scale, up: y / scale / cos(TILT) + 60, v: 0, eaten: 0 });
+  cans.push({ el, img, sh, x: x / scale, z: y / SY / scale, up: (y - d0.y) / scale / cos(TILT) + 60, v: 0, eaten: 0 });
   st.still = 0;
 }
 function drawCans() {
   for (const c of cans) {
-    const s = scale * (1 - c.eaten), sx = c.x * scale, sy = c.z * SY * scale;
-    c.el.style.transform = `translate(${sx}px, ${sy}px)`; c.el.style.zIndex = sy > st.z * SY * scale ? 3 : 1;
+    const s = scale * (1 - c.eaten), sx = c.x * scale, sy = c.z * SY * scale, o = screens[me];
+    c.el.style.transform = `translate(${sx - o.x}px, ${sy - o.y}px)`; c.el.style.zIndex = sy > st.z * SY * scale ? 3 : 1;
     // the can stands 25 units below the picture's centre
     c.img.style.cssText = `width:${S}px;height:${S}px;left:${-S / 2}px;top:${-S / 2 - 25 * cos(TILT) * scale}px;transform-origin:50% ${S / 2 + 25 * cos(TILT) * scale}px;transform:translateY(${-c.up * cos(TILT) * scale}px) rotate(${c.eaten * 50 * (c.x > st.x ? -1 : 1)}deg) scale(${s / scale})`;
     c.sh.style.cssText = `width:${50 * s}px;height:${24 * s}px;margin:${-12 * s}px ${-25 * s}px;opacity:${clamp(1 - c.up / 350, 0.15, 1)}`;
@@ -193,7 +222,6 @@ function setCursor(p) {
   if (abs(dx) > 14 && Math.sign(dx) !== cur.dir) { cur.dir = Math.sign(dx); cur.flips++; cur.flipT = 0.35; }
   if (hypot(dx, p.y - cur.y) > 2) st.still = 0;
   cur.x = p.x; cur.y = p.y;
-  if (p.moved) { st.x = clamp(p.x / scale, 0, innerWidth / scale); st.z = clamp(p.y, 0, innerHeight) / SY / scale; st.v = 0; }
 }
 function happy() {
   if (st.hop > 0 || st.spin) return;
@@ -226,12 +254,15 @@ function step(dt) {
     const d = hypot(c.x - st.x, c.z - st.z); if (!can || c.eaten || (!can.eaten && d < can.d)) { can = c; } c.d = d;
   }
   const stop = can ? 58 : 82, start = can ? 60 : 125;
-  const tx = can ? can.x : cur.x / scale, tz = can ? can.z : cur.y / SY / scale, dx = tx - st.x, dz = tz - st.z, dist = hypot(dx, dz);
+  const tx = can ? can.x : cur.x / scale, tz = can ? can.z : cur.y / SY / scale;
+  let dx = tx - st.x, dz = tz - st.z, dist = hypot(dx, dz);
+  const door = !st.near && screens.length > 1 && doorway(tx * scale, tz * SY * scale);
+  if (door) { const gx = door.x / scale, gz = door.y / SY / scale; dx = gx - st.x; dz = gz - st.z; dist = hypot(dx, dz) + hypot(tx - gx, tz - gz); }
   const stay = parked && !can;
   if (can) st.still = 0;
   if (can && (can.eaten || (st.near && dist <= start && can.up === 0 && st.v < 60 && !st.dizzy))) {
     can.eaten += dt / 1.1;                                    // glug glug
-    if ((st.dustT -= dt) < 0) { st.dustT = 0.16; emit('dust', can.x, 34, can.z, { vy: 38, vx: (Math.random() - 0.5) * 40, from: 4, to: 10, life: 0.5 }); }
+    if ((st.dustT -= dt) < 0) { st.dustT = 0.16; emit('dust', can.x, 34, can.z, { vy: 38, vx: (rnd() - 0.5) * 40, from: 4, to: 10, life: 0.5 }); }
     if (can.eaten >= 1) { can.el.remove(); cans.splice(cans.indexOf(can), 1); st.turbo = 6; happy(); }
   }
   const eating = !!(can && can.eaten);
@@ -243,7 +274,7 @@ function step(dt) {
   else if (!st.near) {
     const err = wrap(Math.atan2(dx, dz) - st.h);
     turn = clamp(err * 7, -6.5, 6.5);
-    const want = clamp((dist - stop + 22) * 3.4, 70, st.turbo ? 1700 : 1100) * (1 - 0.6 * st.tired) * max(0.16, cos(err));
+    const want = clamp((dist - stop + 22) * 3.4, 70, (st.turbo ? 1700 : 1100) + clamp(dist - 700, 0, 1300) * 0.8) * (1 - 0.6 * st.tired) * max(0.16, cos(err));
     st.v += (want - st.v) * (1 - exp(-dt * (want > st.v ? 4.5 : 9)));
   } else {
     st.v *= exp(-dt * 11);
@@ -268,14 +299,14 @@ function step(dt) {
     sign.material.map = low ? T.low : T.charge; sign.material.opacity = low ? 0.65 + 0.35 * sin(st.t * 5) : min(1, st.charge);
     sign.scale.setScalar(38); sign.position.set(30, 86 + sin(st.t * 2.5) * 3 + st.hop, 0);
   }
-  if (low && (st.cough -= dt) < 0) { st.cough = 3 + Math.random() * 3; if (!st.hop && !asleep) st.vhop = 45; for (let i = 0; i < 3; i++) emit('dust', st.x - sin(st.h) * 36, 14, st.z - cos(st.h) * 36, { vy: 26 + i * 12, vx: (i - 1) * 16, from: 6, to: 20, life: 0.8 }); }
+  if (low && (st.cough -= dt) < 0) { st.cough = 3 + rnd() * 3; if (!st.hop && !asleep) st.vhop = 45; for (let i = 0; i < 3; i++) emit('dust', st.x - sin(st.h) * 36, 14, st.z - cos(st.h) * 36, { vy: 26 + i * 12, vx: (i - 1) * 16, from: 6, to: 20, life: 0.8 }); }
   st.remind = max(0, st.remind - dt); board.visible = st.remind > 0;
   if (board.visible) {
     st.still = 0;
-    const pop = min(1, (20 - st.remind) * 4, st.remind * 4), W = innerWidth / scale;
+    const pop = min(1, (20 - st.remind) * 4, st.remind * 4), d = carScreen(), L = d.x / scale + 88, R = (d.x + d.width) / scale - 88;
     board.scale.set(170 * pop + 0.01, 48 * pop + 0.01, 1);
     // keep the board on screen: slide sideways near edges, go underneath near the top
-    board.position.set(clamp(st.x, 88, max(88, W - 88)) - st.x, st.z * SY < 165 ? -52 : 142 + sin(st.t * 2.2) * 2, 0);
+    board.position.set(clamp(st.x, L, max(L, R)) - st.x, st.z * SY - d.y / scale < 165 ? -52 : 142 + sin(st.t * 2.2) * 2, 0);
     if ((st.nudge -= dt) < 0 && st.near) { st.nudge = 2.2; if (!st.hop) st.vhop = 110; }
   }
   const breathe = eating ? sin(st.t * 24) * 0.05 : st.near ? sin(st.t * (asleep ? 1.8 : 4.2)) * 0.022 : sin(st.t * 38) * 0.008 * min(1, st.v / 200);
@@ -300,7 +331,7 @@ function step(dt) {
   tipMat.color.setHex(low ? 0xff5a52 : st.charge ? 0x5fe08a : 0xffd84a); tipMat.emissive.setHex(low ? 0xff2030 : 0xffa020); tipMat.emissiveIntensity = st.near ? 0.12 : 0.25 + 0.25 * sin(st.t * 14);
 
   // eyes: look toward the pointer, blink, doze
-  st.blink -= dt; if (st.blink < -0.13) st.blink = 1.6 + Math.random() * 3;
+  st.blink -= dt; if (st.blink < -0.13) st.blink = 1.6 + rnd() * 3;
   const lid = min(st.blink < 0 ? 0.08 : 1, 1 - st.sleep * 0.9, 1 - st.tired * 0.42);
   const rel = wrap(Math.atan2(dx, dz) - st.h), lx = sin(rel) * 2.1, ly = st.near ? clamp(-dz / 90, -1, 1) * 2 : 0;
   stars.forEach((s, i) => { s.visible = st.dizzy > 0; const a = st.t * 5 + i * 2.1; s.position.set(cos(a) * 32, 68 + st.hop, sin(a) * 26); s.material.opacity = min(1, st.dizzy * 3); });
@@ -310,8 +341,8 @@ function step(dt) {
   // dust, radio waves, zzz
   const fx = sin(st.h), fz = cos(st.h);
   if (!eating && (st.dustT -= dt) < 0 && (st.v > 260 || abs(acc) > 900 && st.v > 60)) {
-    st.dustT = 0.045; const s = Math.random() < 0.5 ? -1 : 1;
-    emit('dust', st.x - fx * 32 + fz * 18 * s, 5, st.z - fz * 32 - fx * 18 * s, { vx: -fx * 40, vz: -fz * 40, vy: 22, from: 7, to: 20 + Math.random() * 8, life: 0.32 });
+    st.dustT = 0.045; const s = rnd() < 0.5 ? -1 : 1;
+    emit('dust', st.x - fx * 32 + fz * 18 * s, 5, st.z - fz * 32 - fx * 18 * s, { vx: -fx * 40, vz: -fz * 40, vy: 22, from: 7, to: 20 + rnd() * 8, life: 0.32 });
   }
   if ((st.waveT -= dt) < 0 && !st.near) { st.waveT = 0.42; emit('wave', 0, 0, 0, { tip: true, from: 18, to: 46, life: 0.6 }); }
   if ((st.zT -= dt) < 0 && asleep) { st.zT = 1.3; emit('z', st.x + 20, 62, st.z, { vx: 11, vy: 24, from: 8, to: 20, life: 2.2 }); }
@@ -326,11 +357,14 @@ function step(dt) {
   }
 }
 function draw() {
-  renderer.render(scene, camera);
-  // ground origin sits below canvas centre because the camera aims 25 units up
-  const oy = S / 2 + 25 * cos(TILT) * scale;
-  canvas.style.transform = `translate(${st.x * scale - S / 2}px, ${st.z * SY * scale - oy}px)`;
   drawCans();
+  // ground origin sits below canvas centre because the camera aims 25 units up
+  const o = screens[me], x = st.x * scale - o.x - S / 2, y = st.z * SY * scale - o.y - S / 2 - 25 * cos(TILT) * scale;
+  const seen = x > -S && y > -S && x < o.width && y < o.height;
+  canvas.style.display = seen ? '' : 'none';
+  if (!seen) return;
+  renderer.render(scene, camera);
+  canvas.style.transform = `translate(${x}px, ${y}px)`;
 }
 function settings(s) {
   paint.color.setHex(COLORS[s.color] || COLORS.red);
@@ -338,21 +372,26 @@ function settings(s) {
   for (const c of cans) { c.x *= old / k; c.z *= old / k; c.img.src = canPic; }
 }
 settings({});
-window.pet = { step, draw, setCursor, settings, happy, dizzy, dropCan, remind, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
+window.pet = { where: () => ({ x: st.x * scale, y: st.z * SY * scale }), step, draw, setCursor, settings, happy, dizzy, dropCan, remind, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
 
 if (window.desk) {
-  window.desk.onCursor(setCursor); window.desk.onSettings(settings);
-  window.desk.onAction(a => window.pet[a]());
-  navigator.getBattery?.().then(b => { const f = () => battery(b.level, b.charging); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); });
-  st.x = innerWidth / 2; st.z = innerHeight / 2 / SY;
-  // full speed while driving, 30fps parked, 12fps asleep
-  let last = performance.now();
   const busy = () => !st.near || st.v > 5 || st.hop || st.spin || st.dizzy || cans.length || preview || st.remind;
-  requestAnimationFrame(function loop(now) {
-    const dt = (now - last) / 1000; last = now;
-    for (let left = clamp(dt, 0.001, 0.12); left > 1e-4; left -= 0.03) step(min(left, 0.03));
-    draw();
-    const wait = busy() ? 0 : st.sleep > 0.95 ? 80 : 26;
-    if (wait) setTimeout(() => requestAnimationFrame(loop), wait - 10); else requestAnimationFrame(loop);
+  let owed = 0, dirty = false;
+  window.desk.on('settings', settings);
+  window.desk.on('world', w => {
+    screens = w.screens; me = w.me; seed = w.seed;
+    st.x = cur.x = w.start.x; st.z = cur.y = w.start.y; st.x /= scale; st.z /= SY * scale;
   });
+  window.desk.on('action', a => window.pet[a]());
+  window.desk.on('battery', b => battery(b.level, b.charging));
+  window.desk.on('tick', t => {
+    if (t.x !== cur.x || t.y !== cur.y) setCursor(t);
+    // full speed while driving, about 30fps parked, 12fps asleep
+    owed = min(owed + t.dt, 0.12);
+    if (owed < (busy() ? 0 : st.sleep > 0.95 ? 0.075 : 0.025)) return;
+    for (; owed > 1e-4; owed -= 0.03) step(min(owed, 0.03));
+    owed = 0;
+    if (!dirty) { dirty = true; requestAnimationFrame(() => { dirty = false; draw(); }); }
+  });
+  navigator.getBattery?.().then(b => { const f = () => window.desk.battery({ level: b.level, charging: b.charging }); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); });
 }

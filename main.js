@@ -1,20 +1,21 @@
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor, ipcMain } = require('electron');
 const path = require('path'), fs = require('fs');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const file = path.join(app.getPath('userData'), 'settings.json');
 let settings = { color: 'red', size: 1, parked: false, breakEvery: 60 };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch {}
-let win, tray, displayId, last = {};
+let wins = [], tray, ready = false;
+const send = (name, value) => { for (const w of wins) if (!w.isDestroyed()) w.webContents.send(name, value); };
+const act = name => ready && send('action', name);
 
 function apply(change) {
   Object.assign(settings, change);
   try { fs.writeFileSync(file, JSON.stringify(settings)); } catch {}
-  win.webContents.send('settings', settings);
+  send('settings', settings);
   tray.setContextMenu(menu());
 }
 const radio = (key, opts) => opts.map(([label, v]) => ({ label, type: 'radio', checked: settings[key] === v, click: () => apply({ [key]: v }) }));
-const act = name => win.webContents.send('action', name);
 function menu() {
   const items = [
     { label: 'Drop a fuel can', click: () => act('dropCan') },
@@ -29,22 +30,47 @@ function menu() {
   return Menu.buildFromTemplate(items);
 }
 
-app.whenReady().then(() => {
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  displayId = d.id;
-  win = new BrowserWindow({
-    ...d.workArea, transparent: true, frame: false, resizable: false, movable: false, focusable: false,
-    skipTaskbar: true, hasShadow: false, show: false, alwaysOnTop: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+// One click-through window per screen, so the car can drive from one to the next
+let current = '', battery;
+const layout = () => JSON.stringify(screen.getAllDisplays().map(d => d.workArea));
+async function openWindows() {
+  const old = wins; let start = screen.getCursorScreenPoint();
+  if (ready) { try { start = await old[0].webContents.executeJavaScript('pet.where()'); } catch {} }
+  ready = false; current = layout();
+  const a = screen.getDisplayNearestPoint({ x: Math.round(start.x), y: Math.round(start.y) }).workArea;
+  start = { x: Math.min(a.x + a.width - 60, Math.max(a.x + 60, start.x)), y: Math.min(a.y + a.height - 40, Math.max(a.y + 90, start.y)) };
+  const screens = JSON.parse(current), seed = Date.now() | 0, mine = current;
+  const next = screens.map(area => {
+    const w = new BrowserWindow({
+      ...area, transparent: true, frame: false, resizable: false, movable: false, focusable: false,
+      skipTaskbar: true, hasShadow: false, show: false, alwaysOnTop: true,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+    });
+    w.setAlwaysOnTop(true, 'screen-saver');
+    w.setIgnoreMouseEvents(true); // clicks always pass straight through to your apps
+    w.setBounds(area); // again, now that it knows which screen's zoom level applies
+    return w;
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.setIgnoreMouseEvents(true); // clicks always pass straight through to your apps
+  wins = next;
+  for (const w of old) w.destroy();
+  await Promise.all(next.map(w => w.loadFile(path.join(__dirname, 'app', 'index.html')).catch(() => {})));
+  if (wins !== next || mine !== current || next.some(w => w.isDestroyed())) return;
+  send('settings', settings);
+  next.forEach((w, me) => { w.webContents.send('world', { screens, me, seed, start }); w.showInactive(); });
+  if (battery) send('battery', battery);
+  ready = true;
+}
+
+app.whenReady().then(() => {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'app', 'icon.png')).resize({ width: 32, height: 32 }));
   tray.setToolTip('Vroomlet: click for a fuel can, right-click for options');
   tray.on('click', () => act('dropCan'));
   tray.setContextMenu(menu());
-  win.webContents.on('did-finish-load', () => { last = {}; win.webContents.send('settings', settings); win.showInactive(); });
-  win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  openWindows();
+  let timer;
+  const rebuild = () => { clearTimeout(timer); timer = setTimeout(() => { if (layout() !== current) openWindows(); }, 700); };
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, rebuild);
+  ipcMain.on('battery', (e, b) => { battery = b; if (ready && e.sender === wins[0]?.webContents) send('battery', b); });
 
   // counts only time spent at the PC; five minutes away counts as a break
   let worked = 0;
@@ -55,17 +81,10 @@ app.whenReady().then(() => {
   }, 10000);
   powerMonitor.on('resume', () => { worked = 0; });
 
+  let last = performance.now();
   setInterval(() => {
-    if (win.isDestroyed()) return;
-    const p = screen.getCursorScreenPoint();
-    // a parked car stays on its own screen (unless that screen is unplugged)
-    const home = settings.parked && screen.getAllDisplays().find(d => d.id === displayId);
-    const disp = home || screen.getDisplayNearestPoint(p), a = disp.workArea, b = win.getBounds();
-    const moved = disp.id !== displayId;
-    if (moved || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) { displayId = disp.id; win.setBounds(a); }
-    if (!moved && p.x === last.x && p.y === last.y) return;
-    last = p;
-    win.webContents.send('cursor', { x: p.x - a.x, y: p.y - a.y, moved });
-  }, 16);
+    const now = performance.now(), dt = (now - last) / 1000; last = now;
+    if (ready) send('tick', { ...screen.getCursorScreenPoint(), dt });
+  }, 1000 / 60);
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {}); // windows are replaced when screens change; Quit is in the tray menu
