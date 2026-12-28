@@ -57,7 +57,10 @@ app.whenReady().then(() => {
 
   setInterval(() => {
     if (win.isDestroyed()) return;
-    const p = screen.getCursorScreenPoint(), disp = screen.getDisplayNearestPoint(p), a = disp.workArea, b = win.getBounds();
+    const p = screen.getCursorScreenPoint();
+    // a parked car stays on its own screen (unless that screen is unplugged)
+    const home = settings.parked && screen.getAllDisplays().find(d => d.id === displayId);
+    const disp = home || screen.getDisplayNearestPoint(p), a = disp.workArea, b = win.getBounds();
     const moved = disp.id !== displayId;
     if (moved || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) { displayId = disp.id; win.setBounds(a); }
     if (!moved && p.x === last.x && p.y === last.y) return;
