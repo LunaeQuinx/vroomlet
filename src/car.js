@@ -1,0 +1,358 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+const TILT = 0.62, SY = Math.sin(TILT);        // camera angle; screen y = ground z * SY
+const COLORS = { red: 0xff5a52, blue: 0x4fb3ff, mint: 0x4fd6a8, pink: 0xff8fc0, yellow: 0xffc933 };
+const INK = 0x3b2a35, CREAM = 0xfff4e0;
+const { PI, sin, cos, min, max, abs, hypot, exp } = Math;
+const clamp = (v, a, b) => min(b, max(a, v));
+const wrap = a => Math.atan2(sin(a), cos(a));
+
+const canvas = document.getElementById('car');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setClearColor(0, 0);
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c2d6, 2.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.9); sun.position.set(-60, 120, 70); scene.add(sun);
+
+const ramp = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
+ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+const toon = color => new THREE.MeshToonMaterial({ color, gradientMap: ramp });
+const flat = color => new THREE.MeshBasicMaterial({ color });
+// Dark outline so the car reads on any wallpaper
+const outline = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+outline.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normalize(normal) * 1.5;'); };
+// White sticker edge: drawn first and ignoring depth, so it only shows around the silhouette
+const sticker = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, depthTest: false, depthWrite: false });
+sticker.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normalize(normal) * 4.2;'); };
+sticker.customProgramCacheKey = () => 'sticker';
+
+function add(parent, geo, mat, x, y, z, line = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m);
+  if (line) { const e = new THREE.Mesh(geo, sticker); e.renderOrder = -1; m.add(new THREE.Mesh(geo, outline), e); }
+  return m;
+}
+const box = (w, h, l, r) => new RoundedBoxGeometry(w, h, l, 5, r);
+const ball = r => new THREE.SphereGeometry(r, 24, 16);
+
+// ---------- the car (front faces +z) ----------
+const car = new THREE.Group(), body = new THREE.Group(); scene.add(car); car.add(body);
+const paint = toon(COLORS.red), cream = toon(CREAM), rubber = toon(0x4a3c4a), glass = toon(0x9fe0f5);
+add(body, box(44, 19, 60, 9), paint, 0, 17, 0);
+add(body, box(46, 6, 62, 3), cream, 0, 11, 0);
+add(body, box(38, 25, 36, 10), paint, 0, 34, -5);
+add(body, box(31, 17, 5, 2.4), glass, 0, 34, 12);
+add(body, box(28, 12, 4, 2), glass, 0, 35, -22.5);
+for (const s of [-1, 1]) add(body, box(4, 12, 20, 2), glass, s * 18.6, 35, -4);
+add(body, box(9, 2, 26, 1), cream, 0, 46.6, -5, false);
+add(body, box(36, 3.5, 9, 1.7), cream, 0, 34, -34);
+for (const s of [-1, 1]) add(body, box(3.5, 9, 4, 1.5), paint, s * 11, 29, -32);
+
+// face
+const eyes = [], pupils = [], lids = [];
+for (const s of [-1, 1]) {
+  const e = new THREE.Group(); e.position.set(s * 7.4, 34.5, 14.6); body.add(e);
+  const white = add(e, ball(6.4), flat(0xffffff), 0, 0, 0, false); white.scale.set(1, 1.14, 0.3);
+  const p = new THREE.Group(); p.position.z = 1.7; e.add(p);
+  add(p, ball(4), flat(INK), 0, 0, 0, false).scale.set(1, 1.15, 0.3);
+  add(p, ball(1.5), flat(0xffffff), -1.2, 1.7, 1.2, false).scale.z = 0.3;
+  const shut = add(body, new THREE.TorusGeometry(4.6, 1.15, 8, 16, PI), flat(INK), s * 7.4, 36, 16.4, false); shut.rotation.z = PI; shut.scale.y = 0.6; lids.push(shut);
+  eyes.push(e); pupils.push(p);
+  const lamp = add(body, ball(5), flat(0xfff0a0), s * 14.5, 19, 28.5); lamp.scale.z = 0.5;
+  add(body, ball(3.2), flat(0xff9db0), s * 7.6, 15.6, 29.8, false).scale.set(1, 0.65, 0.3);
+  add(body, box(7, 5, 3, 1.4), flat(0xff3b4e), s * 14, 19, -29.5);
+}
+const smile = add(body, new THREE.TorusGeometry(3.6, 0.95, 8, 16, PI), flat(INK), 0, 19.6, 30.6, false); smile.rotation.z = PI;
+
+// wheels
+const wheels = [];
+const profile = [[0, -5], [7, -5], [9.6, -4.3], [11, -2.2], [11, 2.2], [9.6, 4.3], [7, 5], [0, 5]].map(p => new THREE.Vector2(...p));
+const tyre = new THREE.LatheGeometry(profile, 28).rotateZ(PI / 2), hub = new THREE.CylinderGeometry(5.6, 5.6, 11.4, 6).rotateZ(PI / 2);
+for (const z of [18, -18]) for (const x of [-22, 22]) {
+  const pivot = new THREE.Group(); pivot.position.set(x, 11, z); car.add(pivot);
+  const w = new THREE.Group(); pivot.add(w); add(w, tyre, rubber, 0, 0, 0); add(w, hub, cream, 0, 0, 0, false);
+  wheels.push({ pivot, w, front: z > 0 });
+}
+
+// antenna: a springy rod with a glowing ball
+const BASE = new THREE.Vector3(-13, 45, -16), ROD = 40;
+add(body, ball(3.6), cream, BASE.x, BASE.y, BASE.z);
+const rod = new THREE.Mesh(new THREE.BufferGeometry(), flat(INK)); body.add(rod);
+const rodEdge = new THREE.Mesh(rod.geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false })); rodEdge.renderOrder = -1; body.add(rodEdge);
+const tip = new THREE.Group(); body.add(tip);
+const tipMat = toon(0xffd84a); add(tip, ball(7), tipMat, 0, 0, 0);
+add(tip, ball(1.8), flat(0xffffff), -2, 3.2, 5, false);
+const bend = { x: 0, z: 0, vx: 0, vz: 0 };
+
+// ---------- sprites ----------
+function tex(draw) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.lineCap = g.lineJoin = 'round'; draw(g);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const T = {
+  shadow: tex(g => { const r = g.createRadialGradient(64, 64, 18, 64, 64, 62); r.addColorStop(0, 'rgba(40,25,45,.42)'); r.addColorStop(1, 'rgba(40,25,45,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }),
+  dust: tex(g => { g.fillStyle = '#fff8ec'; g.strokeStyle = '#b9a6ad'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill(); g.stroke(); }),
+  heart: tex(g => { g.fillStyle = '#ff5f8f'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); g.moveTo(64, 108); g.bezierCurveTo(-14, 56, 26, 6, 64, 42); g.bezierCurveTo(102, 6, 142, 56, 64, 108); g.fill(); g.stroke(); }),
+  z: tex(g => { g.beginPath(); g.moveTo(34, 32); g.lineTo(94, 32); g.lineTo(34, 96); g.lineTo(94, 96); g.strokeStyle = '#3b2a35'; g.lineWidth = 30; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 14; g.stroke(); }),
+  star: tex(g => { g.fillStyle = '#ffd84a'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * PI / 5 - PI / 2, q = i % 2 ? 25 : 54; g.lineTo(64 + cos(a) * q, 66 + sin(a) * q); } g.closePath(); g.fill(); g.stroke(); }),
+  wave: tex(g => { for (const [w, c] of [[17, '#3b2a35'], [8, '#ffd84a']]) for (const m of [0, PI]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(64, 64, 48, m - .65, m + .65); g.stroke(); } }),
+};
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(86, 104).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: T.shadow, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
+shadow.position.y = 0.2; shadow.renderOrder = -2; scene.add(shadow);
+
+// battery sign that floats beside the antenna
+const batteryTex = (fill, w, bolt) => tex(g => {
+  g.fillStyle = '#fff'; g.strokeStyle = '#3b2a35'; g.lineWidth = 8;
+  g.beginPath(); g.roundRect(104, 50, 14, 28, 5); g.fill(); g.stroke();
+  g.beginPath(); g.roundRect(8, 32, 98, 64, 16); g.fill(); g.stroke();
+  g.fillStyle = fill; g.beginPath(); g.roundRect(20, 44, w, 40, 7); g.fill();
+  if (bolt) { g.fillStyle = '#ffd84a'; g.lineWidth = 6; g.beginPath(); [[64, 14], [34, 70], [56, 70], [48, 114], [82, 54], [60, 54]].forEach(p => g.lineTo(...p)); g.closePath(); g.fill(); g.stroke(); }
+});
+T.low = batteryTex('#ff3b4e', 20); T.charge = batteryTex('#4fd67a', 74, true);
+const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.low, transparent: true, depthWrite: false })); sign.visible = false; scene.add(sign);
+
+// break reminder board
+const NOTES = [['Drink water!', '#4fb3ff'], ['Time to stretch!', '#4fd6a8'], ['Rest your eyes!', '#ff8fc0']];
+const boardTex = NOTES.map(([text, color]) => {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 144; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(2, 2, 508, 140, 50); g.fill();
+  g.fillStyle = '#fff8ec'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); g.roundRect(16, 16, 480, 112, 38); g.fill(); g.stroke();
+  g.fillStyle = color; g.strokeStyle = '#3b2a35'; g.lineWidth = 7; g.beginPath(); g.arc(70, 72, 22, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#3b2a35'; g.font = '800 46px "Segoe UI", sans-serif'; g.textBaseline = 'middle'; g.fillText(text, 110, 72, 366);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+});
+const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: boardTex[0], transparent: true, depthWrite: false, depthTest: false })); board.visible = false; board.renderOrder = 5; scene.add(board);
+let note = -1;
+function remind() { note = (note + 1) % NOTES.length; board.material.map = boardTex[note]; st.remind = 20; st.still = 0; st.nudge = 0; }
+
+// ---------- fuel cans: modelled in 3D, photographed once, then shown as pictures anywhere on screen ----------
+const canModel = new THREE.Group(); canModel.rotation.y = 0.45;
+const orange = toon(0xff9a3c);
+add(canModel, box(28, 32, 15, 5), orange, 0, 17, 0);
+add(canModel, box(17, 4, 6, 1.8), orange, -3, 39, 0);
+for (const x of [-9.5, 3.5]) add(canModel, box(4, 9, 6, 1.6), orange, x, 35, 0);
+add(canModel, new THREE.CylinderGeometry(3.4, 3.4, 9, 16).rotateZ(-0.55), cream, 12, 36, 0);
+add(canModel, box(19, 19, 3, 1.2), cream, 0, 17, 7.2, false);
+add(canModel, ball(4.6), flat(0xff5a52), 0, 14.5, 9, false).scale.z = 0.25;
+add(canModel, new THREE.ConeGeometry(4.1, 8.5, 20), flat(0xff5a52), 0, 20.6, 9, false).scale.z = 0.25;
+let canPic = ''; const cans = [];
+function photographCan() {
+  const seen = scene.children.filter(o => o.visible && !o.isLight); seen.forEach(o => { o.visible = false; });
+  scene.add(canModel); renderer.render(scene, camera); canPic = canvas.toDataURL();
+  scene.remove(canModel); seen.forEach(o => { o.visible = true; });
+}
+function dropCan(x, y) {
+  if (cans.length >= 5) return;
+  const W = innerWidth, H = innerHeight, m = 90 * scale;
+  if (x === undefined) {
+    const a = Math.random() * 2 * PI, d = 220 + Math.random() * 220;
+    x = st.x * scale + cos(a) * d; y = st.z * SY * scale + sin(a) * d;
+    if (x < m || x > W - m) x = 2 * st.x * scale - x;
+    if (y < m || y > H - m) y = 2 * st.z * SY * scale - y;
+  }
+  x = clamp(x, m, W - m); y = clamp(y, m, H - 40 * scale);
+  const el = document.createElement('div'), img = new Image(), sh = document.createElement('i');
+  img.src = canPic; el.className = 'can'; el.append(sh, img); document.body.append(el);
+  cans.push({ el, img, sh, x: x / scale, z: y / SY / scale, up: y / scale / cos(TILT) + 60, v: 0, eaten: 0 });
+  st.still = 0;
+}
+function drawCans() {
+  for (const c of cans) {
+    const s = scale * (1 - c.eaten), sx = c.x * scale, sy = c.z * SY * scale;
+    c.el.style.transform = `translate(${sx}px, ${sy}px)`; c.el.style.zIndex = sy > st.z * SY * scale ? 3 : 1;
+    // the can stands 25 units below the picture's centre
+    c.img.style.cssText = `width:${S}px;height:${S}px;left:${-S / 2}px;top:${-S / 2 - 25 * cos(TILT) * scale}px;transform-origin:50% ${S / 2 + 25 * cos(TILT) * scale}px;transform:translateY(${-c.up * cos(TILT) * scale}px) rotate(${c.eaten * 50 * (c.x > st.x ? -1 : 1)}deg) scale(${s / scale})`;
+    c.sh.style.cssText = `width:${50 * s}px;height:${24 * s}px;margin:${-12 * s}px ${-25 * s}px;opacity:${clamp(1 - c.up / 350, 0.15, 1)}`;
+  }
+}
+
+const bits = [];
+function emit(kind, x, y, z, o) {
+  if (bits.length > 50) return;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T[kind], transparent: true, depthWrite: false }));
+  scene.add(s); bits.push({ s, x, y, z, vx: 0, vy: 0, vz: 0, life: 1, from: 8, to: 20, t: 0, ...o });
+}
+
+// ---------- behaviour ----------
+const VIEW = 440;                              // car-sized units visible across the canvas
+let scale = 1, S = VIEW, parked = false;
+const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0 };
+const cur = { x: 200, y: 200, dir: 0, flips: 0, flipT: 0 };
+
+function resize() {
+  S = Math.round(VIEW * scale);
+  renderer.setPixelRatio(min(2, window.devicePixelRatio || 1) * (window.devicePixelRatio > 1.4 ? 1 : 1.5));
+  renderer.setSize(S, S);
+  const h = VIEW / 2; Object.assign(camera, { left: -h, right: h, top: h, bottom: -h });
+  camera.position.set(0, sin(TILT) * 600 + 25, cos(TILT) * 600); camera.lookAt(0, 25, 0); camera.updateProjectionMatrix();
+}
+function setCursor(p) {
+  const dx = p.x - cur.x;
+  if (abs(dx) > 14 && Math.sign(dx) !== cur.dir) { cur.dir = Math.sign(dx); cur.flips++; cur.flipT = 0.35; }
+  if (hypot(dx, p.y - cur.y) > 2) st.still = 0;
+  cur.x = p.x; cur.y = p.y;
+  if (p.moved) { st.x = clamp(p.x / scale, 0, innerWidth / scale); st.z = clamp(p.y, 0, innerHeight) / SY / scale; st.v = 0; }
+}
+function happy() {
+  if (st.hop > 0 || st.spin) return;
+  st.vhop = 190; st.spin = 2 * PI;
+  for (let i = 0; i < 4; i++) emit('heart', st.x + (i - 1.5) * 16, 60, st.z, { vx: (i - 1.5) * 22, vy: 55 + (i % 2) * 20, from: 12, to: 20, life: 1.1 });
+}
+
+// dizzy stars orbit the roof after a hard shake
+const stars = [0, 1, 2].map(() => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.star, transparent: true, depthWrite: false })); s.scale.setScalar(17); s.visible = false; scene.add(s); return s; });
+function dizzy() { if (!st.dizzy) { st.dizzy = 2.6; st.spin = 6 * PI; } }
+
+// battery: tired at 20% or less, perks up when plugged in
+let preview = 0;
+function battery(level, charging) {
+  const low = !charging && level <= (st.low ? 0.25 : 0.2);
+  if (st.low && !low && charging) { st.charge = 5; happy(); }
+  st.low = low;
+}
+
+function step(dt) {
+  st.t += dt; st.still += dt;
+  if (cur.flips >= 9) { cur.flips = 0; dizzy(); }                       // hard shake
+  if ((cur.flipT -= dt) < 0) { if (cur.flips >= 4 && !st.dizzy) happy(); cur.flips = 0; } // gentle shake
+  st.dizzy = max(0, st.dizzy - dt); const woozy = min(1, st.dizzy);
+
+  // drive on the ground plane, stopping just short of the pointer
+  let can = null;
+  for (const c of cans) {
+    if (c.up > 0 || c.v) { c.v -= 1500 * dt; c.up += c.v * dt; if (c.up <= 0) { c.up = 0; c.v = c.v < -160 ? -c.v * 0.32 : 0; } }
+    const d = hypot(c.x - st.x, c.z - st.z); if (!can || c.eaten || (!can.eaten && d < can.d)) { can = c; } c.d = d;
+  }
+  const stop = can ? 58 : 82, start = can ? 60 : 125;
+  const tx = can ? can.x : cur.x / scale, tz = can ? can.z : cur.y / SY / scale, dx = tx - st.x, dz = tz - st.z, dist = hypot(dx, dz);
+  const stay = parked && !can;
+  if (can) st.still = 0;
+  if (can && (can.eaten || (st.near && dist <= start && can.up === 0 && st.v < 60 && !st.dizzy))) {
+    can.eaten += dt / 1.1;                                    // glug glug
+    if ((st.dustT -= dt) < 0) { st.dustT = 0.16; emit('dust', can.x, 34, can.z, { vy: 38, vx: (Math.random() - 0.5) * 40, from: 4, to: 10, life: 0.5 }); }
+    if (can.eaten >= 1) { can.el.remove(); cans.splice(cans.indexOf(can), 1); st.turbo = 6; happy(); }
+  }
+  const eating = !!(can && can.eaten);
+  if (eating) st.near = true;
+  else if (!stay && dist > (st.near ? start : stop)) st.near = false;
+  else if (!st.near && (stay || dist <= stop)) { st.near = true; if (!stay && !can && st.v > 140) { st.vhop = 85; emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 }); } }
+  const v0 = st.v; let turn = 0;
+  if (st.dizzy) st.v *= exp(-dt * 8);
+  else if (!st.near) {
+    const err = wrap(Math.atan2(dx, dz) - st.h);
+    turn = clamp(err * 7, -6.5, 6.5);
+    const want = clamp((dist - stop + 22) * 3.4, 70, st.turbo ? 1700 : 1100) * (1 - 0.6 * st.tired) * max(0.16, cos(err));
+    st.v += (want - st.v) * (1 - exp(-dt * (want > st.v ? 4.5 : 9)));
+  } else {
+    st.v *= exp(-dt * 11);
+    // once stopped, swing round so its face looks at you
+    if (st.v < 25) turn = clamp(wrap((can ? Math.atan2(dx, dz) : clamp(dx / 260, -0.6, 0.6)) - st.h) * 5, -5, 5);
+  }
+  st.h = wrap(st.h + turn * dt);
+  st.x += sin(st.h) * st.v * dt; st.z += cos(st.h) * st.v * dt;
+  const acc = clamp((st.v - v0) / max(dt, 1e-3), -2500, 2500), side = turn * st.v;
+  st.steer += (clamp(turn * 0.22, -0.55, 0.55) - st.steer) * (1 - exp(-dt * 14));
+
+  // squishy suspension
+  st.pitch += (clamp(-acc / 9000, -0.16, 0.16) - st.pitch) * (1 - exp(-dt * 10));
+  st.roll += (clamp(side / 26000, -0.17, 0.17) - st.roll) * (1 - exp(-dt * 10));
+  if (st.vhop || st.hop > 0) { st.hop += st.vhop * dt; st.vhop -= 620 * dt; if (st.hop <= 0) { st.hop = 0; st.vhop = 0; } }
+  if (st.spin) st.spin = max(0, st.spin - dt * 10.5);
+  const drowsy = st.near && st.still > 7 && !st.dizzy, asleep = drowsy && st.still > 14; st.sleep += ((asleep ? 1 : drowsy ? 0.45 : 0) - st.sleep) * (1 - exp(-dt * (drowsy ? 2 : 8)));
+  preview = max(0, preview - dt); st.turbo = max(0, st.turbo - dt); st.charge = max(0, st.charge - dt);
+  const low = st.low || preview > 0; st.tired += ((low && !st.turbo ? 1 : 0) - st.tired) * (1 - exp(-dt * 3));
+  sign.visible = low || st.charge > 0;
+  if (sign.visible) {
+    sign.material.map = low ? T.low : T.charge; sign.material.opacity = low ? 0.65 + 0.35 * sin(st.t * 5) : min(1, st.charge);
+    sign.scale.setScalar(38); sign.position.set(30, 86 + sin(st.t * 2.5) * 3 + st.hop, 0);
+  }
+  if (low && (st.cough -= dt) < 0) { st.cough = 3 + Math.random() * 3; if (!st.hop && !asleep) st.vhop = 45; for (let i = 0; i < 3; i++) emit('dust', st.x - sin(st.h) * 36, 14, st.z - cos(st.h) * 36, { vy: 26 + i * 12, vx: (i - 1) * 16, from: 6, to: 20, life: 0.8 }); }
+  st.remind = max(0, st.remind - dt); board.visible = st.remind > 0;
+  if (board.visible) {
+    st.still = 0;
+    const pop = min(1, (20 - st.remind) * 4, st.remind * 4), W = innerWidth / scale;
+    board.scale.set(170 * pop + 0.01, 48 * pop + 0.01, 1);
+    // keep the board on screen: slide sideways near edges, go underneath near the top
+    board.position.set(clamp(st.x, 88, max(88, W - 88)) - st.x, st.z * SY < 165 ? -52 : 142 + sin(st.t * 2.2) * 2, 0);
+    if ((st.nudge -= dt) < 0 && st.near) { st.nudge = 2.2; if (!st.hop) st.vhop = 110; }
+  }
+  const breathe = eating ? sin(st.t * 24) * 0.05 : st.near ? sin(st.t * (asleep ? 1.8 : 4.2)) * 0.022 : sin(st.t * 38) * 0.008 * min(1, st.v / 200);
+
+  car.rotation.y = st.h + st.spin; car.position.y = st.hop;
+  body.rotation.set(st.pitch + (eating ? 0.1 : 0) + woozy * cos(st.t * 7) * 0.1, 0, st.roll + woozy * sin(st.t * 7) * 0.14); body.position.y = -3.5 * max(st.sleep, st.tired * 0.7); body.scale.set(1 - breathe * 0.6, 1 + breathe, 1 - breathe * 0.6);
+  shadow.rotation.y = car.rotation.y; shadow.scale.setScalar(1 - min(0.35, st.hop / 90));
+  for (const w of wheels) { w.w.rotation.x += st.v * dt / 11; if (w.front) w.pivot.rotation.y = st.steer; }
+
+  // antenna spring reacts to acceleration, cornering and hops
+  for (let i = 0, n = 4, d = dt / n; i < n; i++) {
+    bend.vz += (-acc * 0.85 - bend.z * 210 - bend.vz * 5.2 + sin(st.t * 3) * 260) * d;
+    bend.vx += (-side * 0.75 - bend.x * 210 - bend.vx * 5.2 + st.vhop * 4) * d;
+    bend.x = clamp(bend.x + bend.vx * d, -26, 26); bend.z = clamp(bend.z + bend.vz * d, -26, 26);
+  }
+  const droop = max(st.sleep, st.tired) * 14, bx = bend.x - droop, lean = hypot(bx, bend.z), up = Math.sqrt(max(100, ROD * ROD - lean * lean));
+  const end = new THREE.Vector3(BASE.x + bx, BASE.y + up, BASE.z + bend.z);
+  rod.geometry.dispose(); rodEdge.geometry.dispose();
+  const curve = new THREE.QuadraticBezierCurve3(BASE, new THREE.Vector3(BASE.x, BASE.y + up * 0.6, BASE.z), end);
+  rod.geometry = new THREE.TubeGeometry(curve, 12, 1.5, 6); rodEdge.geometry = new THREE.TubeGeometry(curve, 12, 4.2, 6);
+  tip.position.copy(end);
+  tipMat.color.setHex(low ? 0xff5a52 : st.charge ? 0x5fe08a : 0xffd84a); tipMat.emissive.setHex(low ? 0xff2030 : 0xffa020); tipMat.emissiveIntensity = st.near ? 0.12 : 0.25 + 0.25 * sin(st.t * 14);
+
+  // eyes: look toward the pointer, blink, doze
+  st.blink -= dt; if (st.blink < -0.13) st.blink = 1.6 + Math.random() * 3;
+  const lid = min(st.blink < 0 ? 0.08 : 1, 1 - st.sleep * 0.9, 1 - st.tired * 0.42);
+  const rel = wrap(Math.atan2(dx, dz) - st.h), lx = sin(rel) * 2.1, ly = st.near ? clamp(-dz / 90, -1, 1) * 2 : 0;
+  stars.forEach((s, i) => { s.visible = st.dizzy > 0; const a = st.t * 5 + i * 2.1; s.position.set(cos(a) * 32, 68 + st.hop, sin(a) * 26); s.material.opacity = min(1, st.dizzy * 3); });
+  if (st.dizzy) pupils.forEach((p, i) => { const a = st.t * 13 + i * PI; p.position.x = cos(a) * 2.4; p.position.y = sin(a) * 2.8; });
+  eyes.forEach((e, i) => { lids[i].visible = e.scale.y < 0.3; e.visible = !lids[i].visible; e.scale.y += (lid - e.scale.y) * min(1, dt * 30); if (!st.dizzy) { pupils[i].position.x += (lx - pupils[i].position.x) * min(1, dt * 10); pupils[i].position.y += (ly - pupils[i].position.y) * min(1, dt * 10); } });
+
+  // dust, radio waves, zzz
+  const fx = sin(st.h), fz = cos(st.h);
+  if (!eating && (st.dustT -= dt) < 0 && (st.v > 260 || abs(acc) > 900 && st.v > 60)) {
+    st.dustT = 0.045; const s = Math.random() < 0.5 ? -1 : 1;
+    emit('dust', st.x - fx * 32 + fz * 18 * s, 5, st.z - fz * 32 - fx * 18 * s, { vx: -fx * 40, vz: -fz * 40, vy: 22, from: 7, to: 20 + Math.random() * 8, life: 0.32 });
+  }
+  if ((st.waveT -= dt) < 0 && !st.near) { st.waveT = 0.42; emit('wave', 0, 0, 0, { tip: true, from: 18, to: 46, life: 0.6 }); }
+  if ((st.zT -= dt) < 0 && asleep) { st.zT = 1.3; emit('z', st.x + 20, 62, st.z, { vx: 11, vy: 24, from: 8, to: 20, life: 2.2 }); }
+
+  scene.updateMatrixWorld(); const tw = tip.getWorldPosition(new THREE.Vector3());
+  for (let i = bits.length; i--;) {
+    const b = bits[i]; b.t += dt; const k = b.t / b.life;
+    if (k >= 1) { scene.remove(b.s); b.s.material.dispose(); bits.splice(i, 1); continue; }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    if (b.tip) b.s.position.copy(tw); else b.s.position.set(b.x - st.x, b.y, b.z - st.z);
+    b.s.scale.setScalar(b.from + (b.to - b.from) * (1 - (1 - k) ** 2)); b.s.material.opacity = min(1, (1 - k) * 1.8) * (b.tip ? 1 : clamp((VIEW / 2 - 14 - hypot(b.s.position.x, b.s.position.z * SY)) / 50, 0, 1));
+  }
+}
+function draw() {
+  renderer.render(scene, camera);
+  // ground origin sits below canvas centre because the camera aims 25 units up
+  const oy = S / 2 + 25 * cos(TILT) * scale;
+  canvas.style.transform = `translate(${st.x * scale - S / 2}px, ${st.z * SY * scale - oy}px)`;
+  drawCans();
+}
+function settings(s) {
+  paint.color.setHex(COLORS[s.color] || COLORS.red);
+  const k = s.size || 1, old = scale; st.x *= scale / k; st.z *= scale / k; scale = k; parked = !!s.parked; resize(); photographCan();
+  for (const c of cans) { c.x *= old / k; c.z *= old / k; c.img.src = canPic; }
+}
+settings({});
+window.pet = { step, draw, setCursor, settings, happy, dizzy, dropCan, remind, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
+
+if (window.desk) {
+  window.desk.onCursor(setCursor); window.desk.onSettings(settings);
+  window.desk.onAction(a => window.pet[a]());
+  navigator.getBattery?.().then(b => { const f = () => battery(b.level, b.charging); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); });
+  st.x = innerWidth / 2; st.z = innerHeight / 2 / SY;
+  // full speed while driving, 30fps parked, 12fps asleep
+  let last = performance.now();
+  const busy = () => !st.near || st.v > 5 || st.hop || st.spin || st.dizzy || cans.length || preview || st.remind;
+  requestAnimationFrame(function loop(now) {
+    const dt = (now - last) / 1000; last = now;
+    for (let left = clamp(dt, 0.001, 0.12); left > 1e-4; left -= 0.03) step(min(left, 0.03));
+    draw();
+    const wait = busy() ? 0 : st.sleep > 0.95 ? 80 : 26;
+    if (wait) setTimeout(() => requestAnimationFrame(loop), wait - 10); else requestAnimationFrame(loop);
+  });
+}

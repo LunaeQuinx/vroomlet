@@ -1,0 +1,22 @@
+{
+  "name": "vroomlet",
+  "productName": "Vroomlet",
+  "version": "1.0.0",
+  "description": "A tiny remote-control car that follows your mouse pointer",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/car.js --bundle --minify --format=iife --outfile=app/car.bundle.js",
+    "start": "npm run build && electron .",
+    "shots": "npm run build && electron test/shots.js",
+    "package": "npm run build && electron-packager . Vroomlet --platform=win32 --arch=x64 --out=dist --overwrite --icon=app/icon.ico --prune=true --ignore=^/dist --ignore=^/src --ignore=^/test --ignore=^/docs --ignore=^/tools --ignore=^/node_modules",
+    "media": "npm run build && electron tools/media.js && python tools/media.py"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  },
+  "license": "MIT"
+}
