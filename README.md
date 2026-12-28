@@ -45,7 +45,9 @@ Vroomlet drives over whatever you're doing without getting in the way: your clic
 2. Right-click the zip and choose **Extract All**.
 3. Open the folder and double-click `Vroomlet.exe`.
 
-Keep the files in that folder together. Windows may show a warning the first time, because the app isn't code-signed.
+**Seeing "Windows protected your PC"?** That appears because the app isn't code-signed. If you downloaded it from this page, click **More info**, then **Run anyway**.
+
+Keep the files in that folder together. To remove Vroomlet, turn off **Start with Windows** in its menu if you switched it on, quit, and delete the folder.
 
 ## Controls
 
