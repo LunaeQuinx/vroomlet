@@ -2,8 +2,8 @@
 // --fake, it splits that screen into two pretend ones at different heights.
 const { app, screen, BrowserWindow } = require('electron'), fs = require('fs'), os = require('os'), path = require('path');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'vroomlet-')));
-const parked = process.argv.includes('--parked'), out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify({ parked, size: 1 }));
+const parked = process.argv.includes('--parked'), roam = process.argv.includes('--explore'), out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify({ mode: roam ? 'explore' : parked ? 'park' : 'follow', size: 1 }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
   if (process.argv.includes('--fake') || screen.getAllDisplays().length < 2) {
@@ -17,6 +17,11 @@ app.whenReady().then(async () => {
   let p = mid(a); screen.getCursorScreenPoint = () => p;
   await wait(4000);
   const wins = BrowserWindow.getAllWindows();
+  if (roam) { // both windows must agree on a car that is choosing its own way
+    let apart = 0, same = 0; const t0 = Date.now(), from = await wins[0].webContents.executeJavaScript('pet.where()'); let far = 0;
+    while (Date.now() - t0 < 15000) { const [m, n] = await Promise.all(wins.map(w => w.webContents.executeJavaScript('({...pet.where(),t:pet.st.t})'))); if (m.t === n.t) { same++; apart = Math.max(apart, Math.hypot(m.x - n.x, m.y - n.y)); } far = Math.max(far, Math.hypot(m.x - from.x, m.y - from.y)); }
+    const ok = same > 50 && apart === 0 && far > 100; console.log('exploring', JSON.stringify({ same, apart, far: far | 0 }), ok ? 'PASS' : 'FAIL'); return app.exit(ok ? 0 : 1);
+  }
   if (!parked) console.log('screens', JSON.stringify([a, b].map(d => ({ ...d.workArea, zoom: d.scaleFactor }))), 'windows', JSON.stringify(wins.map(w => w.getBounds())));
   const look = () => Promise.all(wins.map(w => w.webContents.executeJavaScript(`({...pet.where(),t:pet.st.t,seen:document.getElementById('car').style.display!=='none'})`)));
   const go = async (to, ms) => {

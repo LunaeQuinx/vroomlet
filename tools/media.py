@@ -2,14 +2,17 @@
 import glob
 from PIL import Image, ImageDraw
 M = 'test/out/media/'
-fr = [Image.open(p).convert('RGB').resize((800, 400), Image.LANCZOS) for p in sorted(glob.glob(M + 'f*.png'))]
-pal = Image.new('RGB', (800, 400 * 24))
-for i in range(24): pal.paste(fr[int(i * (len(fr) - 1) / 23)], (0, 400 * i))
-# small bright details get lost in an averaged palette, so give them big swatches
-for i, c in enumerate(['#ff5f8f', '#4fb3ff', '#ffd84a', '#ff9a3c', '#ff3b4e']): pal.paste(c, (0, i * 400, 160, i * 400 + 400))
-pal = pal.quantize(200)
-fr = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in fr]
-fr[0].save('docs/vroomlet.gif', save_all=True, append_images=fr[1:], duration=50, loop=0, optimize=True)
+def gif(prefix, out):
+    fr = [Image.open(p).convert('RGB').resize((800, 400), Image.LANCZOS) for p in sorted(glob.glob(M + prefix + '*.png'))]
+    pal = Image.new('RGB', (800, 400 * 24))
+    for i in range(24): pal.paste(fr[int(i * (len(fr) - 1) / 23)], (0, 400 * i))
+    # small bright details get lost in an averaged palette, so give them big swatches
+    for i, c in enumerate(['#ff5f8f', '#4fb3ff', '#ffd84a', '#ff9a3c', '#ff3b4e']): pal.paste(c, (0, i * 400, 160, i * 400 + 400))
+    pal = pal.quantize(200)
+    fr = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in fr]
+    fr[0].save(out, save_all=True, append_images=fr[1:], duration=50, loop=0, optimize=True)
+gif('f', 'docs/vroomlet.gif')
+gif('e0', 'docs/explore.gif')
 
 def rounded(im, r):
     m = Image.new('L', (im.width * 2, im.height * 2), 0)

@@ -1,7 +1,7 @@
 // Parks the car, then picks it up with pretend mouse input and drops it on the other screen if there is one.
 const { app, screen, BrowserWindow, ipcMain } = require('electron'), fs = require('fs'), os = require('os'), path = require('path');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'vroomlet-')));
-fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify({ parked: true, size: 1 }));
+fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify({ mode: 'park', size: 1 }));
 const wait = ms => new Promise(r => setTimeout(r, ms)), hovers = [];
 let bad = 0; const check = (name, ok, info = '') => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', name, info); };
 app.whenReady().then(async () => {

@@ -1,7 +1,7 @@
 {
   "name": "vroomlet",
   "productName": "Vroomlet",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A tiny remote-control car that follows your mouse pointer",
   "main": "main.js",
   "private": true,

@@ -32,8 +32,17 @@ app.whenReady().then(async () => {
   await tile('battery', 'pet.battery(.1,false);go(430,300,150)');
   await tile('break', 'pet.battery(1,true);pet.st.charge=0;go(430,300,330);pet.st.x=400/1.8;pet.st.z=310/Math.sin(.62)/1.8;pet.remind();go(430,330,100)');
   await tile('sleep', 'go(430,300,60);pet.st.still=20;go(430,300,190)');
-  await tile('pickup', `pet.settings({color:'red',size:1.8,parked:true});go(400,235,200);pet.grab();for(let i=0;i<22;i++)go(400-i*3.4,235-i*.6,1)`);
+  await tile('pickup', `pet.settings({color:'red',size:1.8,mode:'park'});go(400,235,200);pet.grab();for(let i=0;i<22;i++)go(400-i*3.4,235-i*.6,1)`);
   await js(`pet.release();pet.settings({color:'red',size:1.8});go(430,300,90);0`);
   for (const c of ['red', 'blue', 'mint', 'pink', 'yellow']) await tile('c-' + c, `pet.settings({color:'${c}',size:1.8});pet.st.still=0;go(430,300,130)`);
+  // ---- exploring along a pretend taskbar
+  await js(`(()=>{const b=document.createElement('div');b.style.cssText='position:absolute;left:0;right:0;bottom:0;height:46px;background:#eef6fa;border-top:1px solid #a9c9d6;display:flex;gap:12px;align-items:center;justify-content:center';
+    for(const c of ['#4fb3ff','#ff8fc0','#ffc933','#4fd6a8','#ff9a3c']){const i=document.createElement('i');i.style.cssText='width:26px;height:26px;border-radius:7px;background:'+c;b.append(i)}document.body.append(b);
+    pet.world({screens:[{x:0,y:0,width:800,height:354}],me:0,seed:5,start:{x:110,y:180}});pet.settings({color:'red',size:1.3,mode:'explore'});pet.st.h=0;pet.st.sleep=0;
+    const y=354-17*1.3;pet.st.ex={path:[{x:150,y},{x:690,y}],wait:0,nap:false,road:true,hopT:.7,look:{x:0,z:40}}})()`);
+  let e = 0; const roam = async n => { for (let i = 0; i < n; i++) { await js('for(let i=0;i<3;i++)pet.step(1/60);pet.draw();0'); await snap('e' + String(e++).padStart(4, '0')); } };
+  await roam(75); await js("pet.st.ex={path:[],wait:1.6,nap:false,road:false,hopT:2,look:{x:-300,z:-60}};0"); await roam(30);
+  await js("pet.st.ex={path:[{x:330,y:200}],wait:0,nap:false,road:false,hopT:2,look:{x:160,z:60}};0"); await roam(52);
+  await js("pet.st.ex={path:[],wait:20,nap:true,road:false,hopT:2,look:{x:0,z:40}};0"); await roam(46);
   app.quit();
 });

@@ -19,7 +19,7 @@ A tiny remote-control car that drives after your mouse.
 
 ## Meet Vroomlet
 
-Vroomlet drives over whatever you're doing without getting in the way: your clicks go straight through it, unless you park it to pick it up. When you stop, it turns round, looks at you and blinks. Its antenna wobbles with every start, stop and corner.
+Vroomlet drives over whatever you're doing without getting in the way: your clicks go straight through it, except when you pick it up. When you stop, it turns round, looks at you and blinks. Its antenna wobbles with every start, stop and corner.
 
 <table>
 <tr>
@@ -34,13 +34,21 @@ Vroomlet drives over whatever you're doing without getting in the way: your clic
 </tr>
 </table>
 
+## Let him explore
+
+<div align="center">
+<img src="docs/explore.gif" width="800" alt="Vroomlet drives along the top of the taskbar, hops, looks around, wanders off and takes a nap">
+</div>
+
+Choose **Explore by himself** and Vroomlet does his own thing. He drives along the top of your taskbar, wanders around, visits your other screens and naps when he feels like it. Shake the mouse to call him over.
+
 ## Pick him up
 
 <div align="center">
 <img src="docs/pickup.png" width="260" alt="Vroomlet dangling in the air with wide eyes, held by the mouse">
 </div>
 
-Park Vroomlet from the menu, then drag him with the mouse. He dangles, kicks his wheels and lands with a bounce wherever you let go, even on another screen.
+Choose **Park** or **Explore by himself**, then drag him with the mouse. (While he's exploring, rest the pointer on him for a moment first.) He dangles, kicks his wheels and lands with a bounce wherever you let go, even on another screen.
 
 ## Pick a colour
 
@@ -66,13 +74,14 @@ Vroomlet's icon sits near the clock, sometimes under the **^** arrow.
 |---|---|
 | Left-click the icon | Drops a fuel can (up to 5 at once) |
 | Right-click the icon | Opens the menu |
-| Drag Vroomlet while he's parked | Picks him up and moves him |
+| Drag Vroomlet while he's parked or exploring | Picks him up and moves him |
+| Shake the mouse while he's exploring | Calls him over |
 
-From the menu you can change the colour and size, park Vroomlet, set break reminders (every 30 minutes, hour or 2 hours, or off), start it with Windows, or quit.
+From the menu you can choose whether he follows, explores or parks, change his colour and size, set break reminders (every 30 minutes, hour or 2 hours, or off), start it with Windows, or quit.
 
 ## Privacy
 
-Vroomlet has no accounts, tracking or network features. (The coffee link in the menu just opens your browser.) It reads the mouse position, the battery level, and how long the PC has been idle (for break reminders). It doesn't read your keyboard or screen, and the only clicks it sees are the ones on Vroomlet while he's parked. Your settings are saved in one small file on your PC.
+Vroomlet has no accounts, tracking or network features. (The coffee link in the menu just opens your browser.) It reads the mouse position, the battery level, and how long the PC has been idle (for break reminders). It doesn't read your keyboard or screen, and the only clicks it sees are the ones on Vroomlet himself while he's parked or exploring. Your settings are saved in one small file on your PC.
 
 ## Build it yourself
 
@@ -88,7 +97,7 @@ npm run package    # make dist/Vroomlet-win32-x64/Vroomlet.exe
 |---|---|
 | `src/car.js` | The car, its driving, antenna and moods |
 | `main.js` | The see-through window, icon menu and break timer |
-| `test/shots.js` | Renders each mood to a picture for checking (`npm run shots`) |
+| `test/` | Checks for moods, exploring, picking up and using two screens |
 | `tools/` | Makes the pictures on this page (`npm run media`, needs Python and Pillow) |
 
 Everything is drawn in code, so there are no image files to edit. To add a colour, put it in `COLORS` in `src/car.js` and in the colour menu in `main.js`.

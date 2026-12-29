@@ -210,8 +210,8 @@ function emit(kind, x, y, z, o) {
 
 // ---------- behaviour ----------
 const VIEW = 440;                              // car-sized units visible across the canvas
-let scale = 1, S = VIEW, parked = false;
-const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0, held: null, dropped: false, slide: null, sway: 0, vsway: 0, lift: 0, squish: 0, vsquish: 0, sweatT: 0 };
+let scale = 1, S = VIEW, mode = 'follow', parked = false;
+const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0, held: null, dropped: false, slide: null, sway: 0, vsway: 0, ex: null, called: 0, lift: 0, squish: 0, vsquish: 0, sweatT: 0 };
 const cur = { x: 200, y: 200, dir: 0, flips: 0, flipT: 0 };
 
 function resize() {
@@ -227,20 +227,50 @@ function setCursor(p) {
   if (hypot(dx, p.y - cur.y) > 2) st.still = 0;
   cur.x = p.x; cur.y = p.y;
 }
-// picking the parked car up with the mouse
+// ---------- exploring: he picks somewhere to go, drives there, looks around, repeats ----------
+const newTrip = wait => ({ path: [], wait, nap: false, road: false, hopT: 2, look: { x: 0, z: 40 } });
+function planTrip(ex) {
+  const here = carScreen(), others = screens.filter(d => d !== here), roll = rnd(), m = 80 * scale;
+  const spot = d => ({ x: d.x + m + rnd() * max(0, d.width - 2 * m), y: d.y + 110 * scale + rnd() * max(0, d.height - 150 * scale) });
+  ex.nap = ex.road = false;
+  if (roll < (st.low ? 0.35 : 0.1)) { ex.nap = true; ex.wait = 14 + rnd() * 12; return; }
+  if (roll < 0.5) { // the bottom edge of the screen, which is the top of the taskbar
+    const y = here.y + here.height - 17 * scale, x = clamp(st.x * scale, here.x + m, here.x + here.width - m), mid = here.x + here.width / 2;
+    const far = x < mid ? mid + rnd() * (here.width / 2 - m) : mid - rnd() * (here.width / 2 - m);
+    ex.path = [{ x: x + (far > x ? 50 : -50) * scale, y }, { x: far, y }];
+    if (rnd() < 0.4) ex.path.push({ x, y });
+    ex.road = true;
+  } else if (others.length && roll < 0.68) ex.path = [spot(others[Math.floor(rnd() * others.length)])];
+  else ex.path = [spot(here)];
+}
+function explore(dt) {
+  const ex = st.ex || (st.ex = newTrip(0.8));
+  if (!ex.path.length && (ex.wait -= dt) <= 0) planTrip(ex);
+  // the mouse sitting still shouldn't put him to sleep here; only his own naps do
+  st.still = ex.nap && ex.wait > 1 ? max(st.still, 14.1) : 0;
+  if (ex.road && !st.near && st.v > 120 && (ex.hopT -= dt) < 0) { ex.hopT = 1.5 + rnd() * 3; if (!st.hop) st.vhop = 120; }
+  return ex;
+}
+function arrived(ex) {
+  ex.path.shift(); if (ex.path.length) return;
+  ex.wait = 1.5 + rnd() * 3.5; ex.road = false; ex.look = { x: (rnd() - 0.5) * 500, z: (rnd() - 0.3) * 160 };
+  if (rnd() < 0.25) emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 });
+}
+
+// picking the car up with the mouse
 function touching(p) {
   const x = (p.x - st.x * scale) / scale, y = (p.y - st.z * SY * scale) / scale;
   return abs(x) < 42 && y > -58 && y < 20 || abs(x) < 24 && y > -94 && y < 20;
 }
 function grab() {
-  if (!parked || st.held) return;
+  if (mode === 'follow' || st.held) return;
   st.held = { ox: st.x * scale - cur.x, oy: st.z * SY * scale - cur.y, x: cur.x, vx: 0 };
   st.slide = null; st.v = 0; st.vhop = 0; st.still = 0;
   st.vsquish = 5; st.sweatT = 0.5; emit('bang', st.x + 34, 74, st.z, { vy: 26, from: 16, to: 34, life: 0.7 });
 }
 function release() {
   if (!st.held) return;
-  const d = carScreen(cur.x, cur.y); st.held = null; st.dropped = true; st.vhop = 0; st.still = 0;
+  const d = carScreen(cur.x, cur.y); st.held = null; st.ex = newTrip(1.6); st.dropped = true; st.vhop = 0; st.still = 0;
   // land fully on the screen it was dropped on
   st.slide = { x: clamp(st.x * scale, d.x + 45 * scale, d.x + d.width - 45 * scale) / scale, z: clamp(st.z * SY * scale, d.y + 90 * scale, d.y + d.height - 18 * scale) / SY / scale };
 }
@@ -264,8 +294,9 @@ function battery(level, charging) {
 
 function step(dt) {
   st.t += dt; st.still += dt;
-  if (cur.flips >= 9) { cur.flips = 0; dizzy(); }                       // hard shake
-  if ((cur.flipT -= dt) < 0) { if (cur.flips >= 4 && !st.dizzy) happy(); cur.flips = 0; } // gentle shake
+  const beside = mode !== 'explore' || hypot(cur.x / scale - st.x, cur.y / SY / scale - st.z) < 200;
+  if (cur.flips >= 9 && beside) { cur.flips = 0; dizzy(); }                       // hard shake
+  if ((cur.flipT -= dt) < 0) { if (cur.flips >= 4 && !st.dizzy) { if (!beside) st.called = 12; else happy(); } cur.flips = 0; } // gentle shake
   st.dizzy = max(0, st.dizzy - dt); const woozy = min(1, st.dizzy);
 
   // drive on the ground plane, stopping just short of the pointer
@@ -275,12 +306,16 @@ function step(dt) {
     const d = hypot(c.x - st.x, c.z - st.z); if (!can || c.eaten || (!can.eaten && d < can.d)) { can = c; } c.d = d;
   }
   if (st.held) can = null;
-  const stop = can ? 58 : 82, start = can ? 60 : 125;
-  const tx = can ? can.x : cur.x / scale, tz = can ? can.z : cur.y / SY / scale;
+  // while exploring, a mouse shake or a break reminder brings him over for a bit
+  if (st.called) { st.called = max(0, st.called - dt); if (!st.called) st.ex = newTrip(0.5); }
+  const ex = mode === 'explore' && !can && !st.held && !st.called && !st.remind ? explore(dt) : null, trip = ex && ex.path[0];
+  const stop = can ? 58 : ex ? 14 : 82, start = can ? 60 : ex ? 15 : 125;
+  const tx = can ? can.x : trip ? trip.x / scale : cur.x / scale, tz = can ? can.z : trip ? trip.y / SY / scale : cur.y / SY / scale;
   let dx = tx - st.x, dz = tz - st.z, dist = hypot(dx, dz);
   const door = !st.near && screens.length > 1 && doorway(tx * scale, tz * SY * scale);
   if (door) { const gx = door.x / scale, gz = door.y / SY / scale; dx = gx - st.x; dz = gz - st.z; dist = hypot(dx, dz) + hypot(tx - gx, tz - gz); }
-  const stay = st.held || parked && !can;
+  if (ex && !trip) { dx = ex.look.x; dz = ex.look.z; }
+  const stay = st.held || parked && !can || ex && !trip;
   if (can) st.still = 0;
   if (can && (can.eaten || (st.near && dist <= start && can.up === 0 && st.v < 60 && !st.dizzy))) {
     can.eaten += dt / 1.1;                                    // glug glug
@@ -290,13 +325,14 @@ function step(dt) {
   const eating = !!(can && can.eaten);
   if (eating) st.near = true;
   else if (!stay && dist > (st.near ? start : stop)) st.near = false;
-  else if (!st.near && (stay || dist <= stop)) { st.near = true; if (!stay && !can && st.v > 140) { st.vhop = 85; emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 }); } }
+  else if (!st.near && (stay || dist <= stop)) { st.near = true; if (trip) arrived(ex); else if (!stay && !can && st.v > 140) { st.vhop = 85; emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 }); } }
   const v0 = st.v; let turn = 0;
   if (st.dizzy) st.v *= exp(-dt * 8);
   else if (!st.near) {
     const err = wrap(Math.atan2(dx, dz) - st.h);
     turn = clamp(err * 7, -6.5, 6.5);
-    const want = clamp((dist - stop + 22) * 3.4, 70, (st.turbo ? 1700 : 1100) + clamp(dist - 700, 0, 1300) * 0.8) * (1 - 0.6 * st.tired) * max(0.16, cos(err));
+    const top = trip ? (st.turbo ? 620 : ex.road ? 330 : 270) : (st.turbo ? 1700 : 1100) + clamp(dist - 700, 0, 1300) * 0.8;
+    const want = clamp((dist - stop + 22) * 3.4, 70, top) * (1 - 0.6 * st.tired) * max(0.16, cos(err));
     st.v += (want - st.v) * (1 - exp(-dt * (want > st.v ? 4.5 : 9)));
   } else {
     st.v *= exp(-dt * 11);
@@ -411,26 +447,31 @@ function draw() {
 }
 function settings(s) {
   paint.color.setHex(COLORS[s.color] || COLORS.red);
-  const k = s.size || 1, old = scale; st.x *= scale / k; st.z *= scale / k; scale = k; parked = !!s.parked; if (!parked) release(); resize(); photographCan();
+  const k = s.size || 1, old = scale; st.x *= scale / k; st.z *= scale / k; scale = k; 
+  const next = s.mode || 'follow'; if (next !== mode) { release(); mode = next; st.ex = null; st.called = 0; }
+  parked = mode === 'park'; resize(); photographCan();
   for (const c of cans) { c.x *= old / k; c.z *= old / k; c.img.src = canPic; }
 }
 settings({});
-window.pet = { where: () => ({ x: st.x * scale, y: st.z * SY * scale }), step, draw, setCursor, settings, happy, dizzy, dropCan, remind, grab, release, touching, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
+function world(w) {
+  screens = w.screens; me = w.me; seed = w.seed; st.ex = null; st.held = null;
+  st.x = w.start.x / scale; st.z = w.start.y / SY / scale; cur.x = w.start.x; cur.y = w.start.y;
+}
+window.pet = { world, cur, where: () => ({ x: st.x * scale, y: st.z * SY * scale }), step, draw, setCursor, settings, happy, dizzy, dropCan, remind, grab, release, touching, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
 
 if (window.desk) {
   const busy = () => !st.near || st.v > 5 || st.hop || st.spin || st.dizzy || cans.length || preview || st.remind || st.held || st.slide || st.sway || st.squish || st.lift > 0.01;
-  let owed = 0, dirty = false, hover = false;
+  let owed = 0, dirty = false, hover = false, over = 0;
   window.desk.on('settings', settings);
-  window.desk.on('world', w => {
-    screens = w.screens; me = w.me; seed = w.seed;
-    st.x = cur.x = w.start.x; st.z = cur.y = w.start.y; st.x /= scale; st.z /= SY * scale;
-  });
+  window.desk.on('world', world);
   window.desk.on('action', a => window.pet[a]());
   window.desk.on('battery', b => battery(b.level, b.charging));
   window.desk.on('tick', t => {
     if (t.x !== cur.x || t.y !== cur.y) setCursor(t);
-    // this window only takes the mouse while the pointer is on the parked car; otherwise clicks pass through
-    if (!st.held) { const on = parked && carScreen(t.x, t.y) === screens[me] && touching(t); if (on !== hover) window.desk.send('hover', hover = on); }
+    // this window only takes the mouse while the pointer is on a car you can pick up; otherwise clicks pass through
+    // (when exploring, only after it rests on him, so he can't drive under your pointer and steal a click)
+    over = touching(t) ? over + t.dt : 0;
+    if (!st.held) { const on = over > 0 && (parked || mode === 'explore' && over > 0.3) && carScreen(t.x, t.y) === screens[me]; if (on !== hover) window.desk.send('hover', hover = on); }
     document.documentElement.style.cursor = st.held ? 'grabbing' : hover ? 'grab' : '';
     // full speed while driving, about 30fps parked, 12fps asleep
     owed = min(owed + t.dt, 0.12);

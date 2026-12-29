@@ -1,0 +1,29 @@
+// Runs an hour of exploring at high speed on two pretend screens and checks he behaves.
+const { app, BrowserWindow } = require('electron'), path = require('path');
+app.whenReady().then(async () => {
+  const w = new BrowserWindow({ width: 1000, height: 640, show: false, webPreferences: { offscreen: true } });
+  w.webContents.on('console-message', e => console.log('page:', e.message));
+  await w.loadFile(path.join(__dirname, '..', 'app', 'index.html'));
+  const r = JSON.parse(await w.webContents.executeJavaScript(`(()=>{
+    const A={x:0,y:0,width:1536,height:816},B={x:1536,y:-637,width:1920,height:1032},st=pet.st;
+    pet.settings({mode:'explore',size:1});pet.world({screens:[A,B],me:0,seed:7,start:{x:700,y:400}});
+    let road=0,asleep=0,onB=0,off=0,worst=0,drive=0,jump=0,trips=0,prev=pet.where(),n=3600*60,last=null,stuck=0,maxStuck=0,crossings=0,was=false;
+    for(let i=0;i<n;i++){pet.step(1/60);const p=pet.where();
+      const out=Math.min(...[A,B].map(d=>Math.hypot(p.x-Math.min(d.x+d.width,Math.max(d.x,p.x)),p.y-Math.min(d.y+d.height,Math.max(d.y,p.y)))));
+      if(out>0)off++;worst=Math.max(worst,out);jump=Math.max(jump,Math.hypot(p.x-prev.x,p.y-prev.y));prev=p;
+      const b=p.x>1536;if(b!==was)crossings++;was=b;if(b)onB++;if(st.ex&&st.ex.road&&st.v>100)road++;if(st.sleep>.9)asleep++;if(st.v>50)drive++;
+      const t=st.ex&&st.ex.path[0];if(t!==last){if(t)trips++;last=t;stuck=0}else if(t)maxStuck=Math.max(maxStuck,stuck++)}
+    const pc=v=>+(v/n*100).toFixed(1);
+    const res={trips,crossings,drivingPc:pc(drive),taskbarPc:pc(road),asleepPc:pc(asleep),screen2Pc:pc(onB),offScreenPc:pc(off),worstPxOff:Math.round(worst),maxStepPx:+jump.toFixed(1),longestTripS:Math.round(maxStuck/60)};
+    // shake the mouse far away: he should come over, then wander off again
+    pet.world({screens:[A],me:0,seed:3,start:{x:200,y:700}});for(let i=0;i<30;i++)pet.step(1/60);
+    for(let i=0;i<40;i++){pet.setCursor({x:1200+(i%4<2?50:-50),y:200});pet.step(1/60)}
+    pet.setCursor({x:1200,y:200});for(let i=0;i<240;i++)pet.step(1/60);const c=pet.where();res.cameWhenCalled=Math.hypot(c.x-1200,c.y-200)<110;
+    for(let i=0;i<60*40;i++)pet.step(1/60);const e=pet.where();res.leftAgain=Math.hypot(e.x-1200,e.y-200)>110;
+    pet.dropCan(300,300);let k=0;while(pet.cans.length&&k++<1200)pet.step(1/60);res.ateCan=!pet.cans.length;
+    pet.remind();for(let i=0;i<300;i++)pet.step(1/60);const q=pet.where();res.cameToRemind=Math.hypot(q.x-1200,q.y-200)<110;
+    return JSON.stringify(res)})()`));
+  console.log(JSON.stringify(r));
+  const ok = r.trips > 100 && r.crossings > 4 && r.taskbarPc > 8 && r.asleepPc > 1 && r.worstPxOff < 25 && r.maxStepPx < 25 && r.longestTripS < 40 && r.cameWhenCalled && r.leftAgain && r.ateCan && r.cameToRemind;
+  console.log(ok ? 'PASS explore' : 'FAIL explore'); app.exit(ok ? 0 : 1);
+});
