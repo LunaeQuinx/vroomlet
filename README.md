@@ -72,7 +72,7 @@ Vroomlet's icon sits near the clock, sometimes under the **^** arrow.
 
 | Do this | What happens |
 |---|---|
-| Left-click the icon | Drops a fuel can (up to 5 at once) |
+| Left-click the icon | Drops a fuel can on a random screen (up to 5 at once) |
 | Right-click the icon | Opens the menu |
 | Drag Vroomlet while he's parked or exploring | Picks him up and moves him |
 | Shake the mouse while he's exploring | Calls him over |

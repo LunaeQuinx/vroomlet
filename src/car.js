@@ -178,7 +178,9 @@ function photographCan() {
 }
 function dropCan(x, y) {
   if (cans.length >= 5) return;
-  const d0 = carScreen(), m = 90 * scale, L = d0.x + m, R = d0.x + d0.width - m, U = d0.y + m, D = d0.y + d0.height - m;
+  const d0 = x === undefined ? screens[Math.floor(rnd() * screens.length)] : carScreen(x, y), m = 90 * scale, L = d0.x + m, R = d0.x + d0.width - m, U = d0.y + m, D = d0.y + d0.height - m;
+  // falls on a random screen; if he's on another one he has to go and get it
+  if (x === undefined && d0 !== carScreen()) { x = L + rnd() * (R - L); y = U + rnd() * (D - U); }
   if (x === undefined) {
     const a = rnd() * 2 * PI, d = 220 + rnd() * 220;
     x = st.x * scale + cos(a) * d; y = st.z * SY * scale + sin(a) * d;
@@ -189,6 +191,7 @@ function dropCan(x, y) {
   const el = document.createElement('div'), img = new Image(), sh = document.createElement('i');
   img.src = canPic; el.className = 'can'; el.append(sh, img); document.body.append(el);
   cans.push({ el, img, sh, x: x / scale, z: y / SY / scale, up: (y - d0.y) / scale / cos(TILT) + 60, v: 0, eaten: 0 });
+  drawCans(); // place it now, or it flashes in the corner for a frame
   st.still = 0;
 }
 function drawCans() {

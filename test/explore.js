@@ -22,8 +22,15 @@ app.whenReady().then(async () => {
     for(let i=0;i<60*40;i++)pet.step(1/60);const e=pet.where();res.leftAgain=Math.hypot(e.x-1200,e.y-200)>110;
     pet.dropCan(300,300);let k=0;while(pet.cans.length&&k++<1200)pet.step(1/60);res.ateCan=!pet.cans.length;
     pet.remind();for(let i=0;i<300;i++)pet.step(1/60);const q=pet.where();res.cameToRemind=Math.hypot(q.x-1200,q.y-200)<110;
+    // cans land on a random screen, fully on it, placed from the first moment, and he always gets them
+    for(const mode of ['follow','explore','park']){pet.settings({mode,size:1});let good=0,first=0;
+      for(let k=0;k<40;k++){pet.world({screens:[A,B],me:0,seed:k,start:{x:2600,y:-100}});pet.setCursor({x:1400,y:830});
+        pet.dropCan();const c=pet.cans[0],placed=/translate/.test(c.el.style.transform)&&/width/.test(c.img.style.cssText),y=c.z*Math.sin(.62),there=[A,B].some(d=>c.x>d.x+50&&c.x<d.x+d.width-50&&y>d.y+80&&y<d.y+d.height-30);if(c.x<1536)first++;
+        let j=0;while(pet.cans.length&&j++<1800)pet.step(1/60);if(placed&&there&&!pet.cans.length)good++;
+        while(pet.cans.length)pet.cans.pop().el.remove()}
+      res['cans_'+mode]=good+'/40';res['onScreen1_'+mode]=first}
     return JSON.stringify(res)})()`));
   console.log(JSON.stringify(r));
-  const ok = r.trips > 100 && r.crossings > 4 && r.taskbarPc > 8 && r.asleepPc > 1 && r.worstPxOff < 25 && r.maxStepPx < 25 && r.longestTripS < 40 && r.cameWhenCalled && r.leftAgain && r.ateCan && r.cameToRemind;
+  const ok = r.trips > 100 && r.crossings > 4 && r.taskbarPc > 8 && r.asleepPc > 1 && r.worstPxOff < 25 && r.maxStepPx < 25 && r.longestTripS < 40 && r.cameWhenCalled && r.leftAgain && r.ateCan && r.cameToRemind && ['follow', 'explore', 'park'].every(m => r['cans_' + m] === '40/40' && r['onScreen1_' + m] > 8 && r['onScreen1_' + m] < 32);
   console.log(ok ? 'PASS explore' : 'FAIL explore'); app.exit(ok ? 0 : 1);
 });
