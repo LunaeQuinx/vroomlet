@@ -214,8 +214,8 @@ function emit(kind, x, y, z, o) {
 // ---------- behaviour ----------
 const VIEW = 440;                              // car-sized units visible across the canvas
 let scale = 1, S = VIEW, mode = 'follow', parked = false;
-const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0, held: null, dropped: false, slide: null, sway: 0, vsway: 0, ex: null, called: 0, lift: 0, squish: 0, vsquish: 0, sweatT: 0 };
-const cur = { x: 200, y: 200, dir: 0, flips: 0, flipT: 0 };
+const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0, held: null, dropped: false, slide: null, sway: 0, vsway: 0, ex: null, called: 0, notice: 0, shrug: 0, lift: 0, squish: 0, vsquish: 0, sweatT: 0 };
+const cur = { x: 200, y: 200, dir: 0, flips: 0, flipT: 0, idle: 9 };
 
 function resize() {
   S = Math.round(VIEW * scale);
@@ -228,6 +228,7 @@ function setCursor(p) {
   const dx = p.x - cur.x;
   if (abs(dx) > 14 && Math.sign(dx) !== cur.dir) { cur.dir = Math.sign(dx); cur.flips++; cur.flipT = 0.35; }
   if (hypot(dx, p.y - cur.y) > 2) st.still = 0;
+  if (dx || p.y !== cur.y) cur.idle = 0;
   cur.x = p.x; cur.y = p.y;
 }
 // ---------- exploring: he picks somewhere to go, drives there, looks around, repeats ----------
@@ -296,7 +297,7 @@ function battery(level, charging) {
 }
 
 function step(dt) {
-  st.t += dt; st.still += dt;
+  st.t += dt; st.still += dt; cur.idle += dt;
   const beside = mode !== 'explore' || hypot(cur.x / scale - st.x, cur.y / SY / scale - st.z) < 200;
   if (cur.flips >= 9 && beside) { cur.flips = 0; dizzy(); }                       // hard shake
   if ((cur.flipT -= dt) < 0) { if (cur.flips >= 4 && !st.dizzy) { if (!beside) st.called = 12; else happy(); } cur.flips = 0; } // gentle shake
@@ -318,7 +319,16 @@ function step(dt) {
   const door = !st.near && screens.length > 1 && doorway(tx * scale, tz * SY * scale);
   if (door) { const gx = door.x / scale, gz = door.y / SY / scale; dx = gx - st.x; dz = gz - st.z; dist = hypot(dx, dz) + hypot(tx - gx, tz - gz); }
   if (ex && !trip) { dx = ex.look.x; dz = ex.look.z; }
-  const stay = st.held || parked && !can || ex && !trip;
+  // a pointer moving up to him makes him stop and look, so he can be picked up; after a while he shrugs and drives on
+  const wasNoticing = st.notice > 0; st.notice = max(0, st.notice - dt); st.shrug = max(0, st.shrug - dt);
+  if (mode === 'explore' && !st.held) {
+    const px = cur.x / scale - st.x, pz = cur.y / SY / scale - st.z;
+    if (touching(cur) && cur.idle < 6) st.notice = max(st.notice, 0.5);
+    else if (ex && !wasNoticing && !st.shrug && cur.idle < 0.3 && hypot(px, pz + 40) < 130) st.notice = 2.5;
+    if (wasNoticing && !st.notice) st.shrug = 5;
+    if (st.notice) { dx = px; dz = pz; }
+  } else st.notice = 0;
+  const stay = st.held || parked && !can || ex && !trip || st.notice > 0;
   if (can) st.still = 0;
   if (can && (can.eaten || (st.near && dist <= start && can.up === 0 && st.v < 60 && !st.dizzy))) {
     can.eaten += dt / 1.1;                                    // glug glug
@@ -328,7 +338,7 @@ function step(dt) {
   const eating = !!(can && can.eaten);
   if (eating) st.near = true;
   else if (!stay && dist > (st.near ? start : stop)) st.near = false;
-  else if (!st.near && (stay || dist <= stop)) { st.near = true; if (trip) arrived(ex); else if (!stay && !can && st.v > 140) { st.vhop = 85; emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 }); } }
+  else if (!st.near && (stay || dist <= stop)) { st.near = true; if (st.notice) st.v *= 0.5; else if (trip) arrived(ex); else if (!stay && !can && st.v > 140) { st.vhop = 85; emit('heart', st.x, 85, st.z, { vy: 40, from: 10, to: 20 }); } }
   const v0 = st.v; let turn = 0;
   if (st.dizzy) st.v *= exp(-dt * 8);
   else if (!st.near) {
@@ -472,9 +482,9 @@ if (window.desk) {
   window.desk.on('tick', t => {
     if (t.x !== cur.x || t.y !== cur.y) setCursor(t);
     // this window only takes the mouse while the pointer is on a car you can pick up; otherwise clicks pass through
-    // (when exploring, only after it rests on him, so he can't drive under your pointer and steal a click)
+    // (when exploring, only once he has stopped for it, so he can't drive under a resting pointer and steal a click)
     over = touching(t) ? over + t.dt : 0;
-    if (!st.held) { const on = over > 0 && (parked || mode === 'explore' && over > 0.3) && carScreen(t.x, t.y) === screens[me]; if (on !== hover) window.desk.send('hover', hover = on); }
+    if (!st.held) { const on = over > 0 && (parked || mode === 'explore' && st.notice && st.v < 60) && carScreen(t.x, t.y) === screens[me]; if (on !== hover) window.desk.send('hover', hover = on); }
     document.documentElement.style.cursor = st.held ? 'grabbing' : hover ? 'grab' : '';
     // full speed while driving, about 30fps parked, 12fps asleep
     owed = min(owed + t.dt, 0.12);

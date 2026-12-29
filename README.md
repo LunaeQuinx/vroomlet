@@ -48,7 +48,7 @@ Choose **Explore by himself** and Vroomlet does his own thing. He drives along t
 <img src="docs/pickup.png" width="260" alt="Vroomlet dangling in the air with wide eyes, held by the mouse">
 </div>
 
-Choose **Park** or **Explore by himself**, then drag him with the mouse. (While he's exploring, rest the pointer on him for a moment first.) He dangles, kicks his wheels and lands with a bounce wherever you let go, even on another screen.
+Choose **Park** or **Explore by himself**, then drag him with the mouse. (While he's exploring, move the pointer to him and he'll stop and look at you.) He dangles, kicks his wheels and lands with a bounce wherever you let go, even on another screen.
 
 ## Pick a colour
 

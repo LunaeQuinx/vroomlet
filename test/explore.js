@@ -29,8 +29,17 @@ app.whenReady().then(async () => {
         let j=0;while(pet.cans.length&&j++<1800)pet.step(1/60);if(placed&&there&&!pet.cans.length)good++;
         while(pet.cans.length)pet.cans.pop().el.remove()}
       res['cans_'+mode]=good+'/40';res['onScreen1_'+mode]=first}
+    // chase him with the pointer while he drives: he should stop and be touchable; a resting pointer must not stop him
+    pet.settings({mode:'explore',size:1});let caught=0,ignored=0;
+    for(let k=0;k<30;k++){pet.world({screens:[A],me:0,seed:k,start:{x:200,y:500}});st.ex={path:[{x:1300,y:500}],wait:0,nap:false,road:false,hopT:9,look:{x:0,z:40}};st.shrug=0;
+      pet.setCursor({x:900,y:100});for(let i=0;i<90;i++)pet.step(1/60);
+      for(let i=0;i<90;i++){const p=pet.where(),gx=p.x-pet.cur.x,gy=p.y-25-pet.cur.y,g=Math.hypot(gx,gy),v=Math.min(g,15);if(g>1)pet.setCursor({x:pet.cur.x+gx/g*v,y:pet.cur.y+gy/g*v});pet.step(1/60)}
+      if(pet.touching(pet.cur)&&st.v<60&&st.notice)caught++;
+      pet.world({screens:[A],me:0,seed:k,start:{x:200,y:500}});st.notice=0;st.ex={path:[{x:1300,y:500}],wait:0,nap:false,road:false,hopT:9,look:{x:0,z:40}};pet.setCursor({x:700,y:475});pet.cur.idle=9;
+      let stopped=false;for(let i=0;i<240;i++){pet.step(1/60);if(st.notice)stopped=true}if(!stopped&&pet.where().x>800)ignored++}
+    res.caught=caught;res.ignoredRestingPointer=ignored;
     return JSON.stringify(res)})()`));
   console.log(JSON.stringify(r));
-  const ok = r.trips > 100 && r.crossings > 4 && r.taskbarPc > 8 && r.asleepPc > 1 && r.worstPxOff < 25 && r.maxStepPx < 25 && r.longestTripS < 40 && r.cameWhenCalled && r.leftAgain && r.ateCan && r.cameToRemind && ['follow', 'explore', 'park'].every(m => r['cans_' + m] === '40/40' && r['onScreen1_' + m] > 8 && r['onScreen1_' + m] < 32);
+  const ok = r.trips > 100 && r.crossings > 4 && r.taskbarPc > 8 && r.asleepPc > 1 && r.worstPxOff < 25 && r.maxStepPx < 25 && r.longestTripS < 40 && r.cameWhenCalled && r.leftAgain && r.ateCan && r.cameToRemind && r.caught === 30 && r.ignoredRestingPointer === 30 && ['follow', 'explore', 'park'].every(m => r['cans_' + m] === '40/40' && r['onScreen1_' + m] > 8 && r['onScreen1_' + m] < 32);
   console.log(ok ? 'PASS explore' : 'FAIL explore'); app.exit(ok ? 0 : 1);
 });
