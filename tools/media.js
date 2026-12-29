@@ -32,6 +32,8 @@ app.whenReady().then(async () => {
   await tile('battery', 'pet.battery(.1,false);go(430,300,150)');
   await tile('break', 'pet.battery(1,true);pet.st.charge=0;go(430,300,330);pet.st.x=400/1.8;pet.st.z=310/Math.sin(.62)/1.8;pet.remind();go(430,330,100)');
   await tile('sleep', 'go(430,300,60);pet.st.still=20;go(430,300,190)');
+  await tile('pickup', `pet.settings({color:'red',size:1.8,parked:true});go(400,235,200);pet.grab();for(let i=0;i<22;i++)go(400-i*3.4,235-i*.6,1)`);
+  await js(`pet.release();pet.settings({color:'red',size:1.8});go(430,300,90);0`);
   for (const c of ['red', 'blue', 'mint', 'pink', 'yellow']) await tile('c-' + c, `pet.settings({color:'${c}',size:1.8});pet.st.still=0;go(430,300,130)`);
   app.quit();
 });

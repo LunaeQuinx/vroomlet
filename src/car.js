@@ -93,6 +93,8 @@ for (const s of [-1, 1]) {
   add(body, box(7, 5, 3, 1.4), flat(0xff3b4e), s * 14, 19, -29.5);
 }
 const smile = add(body, new THREE.TorusGeometry(3.6, 0.95, 8, 16, PI), flat(INK), 0, 19.6, 30.6, false); smile.rotation.z = PI;
+const gasp = add(body, ball(3.4), flat(INK), 0, 17.6, 30.4, false); gasp.scale.set(0.85, 1.15, 0.3); gasp.visible = false;
+add(gasp, ball(1.9), flat(0xff7d8c), 0, -1.2, 2.4, false);
 
 // wheels
 const wheels = [];
@@ -126,6 +128,8 @@ const T = {
   heart: tex(g => { g.fillStyle = '#ff5f8f'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); g.moveTo(64, 108); g.bezierCurveTo(-14, 56, 26, 6, 64, 42); g.bezierCurveTo(102, 6, 142, 56, 64, 108); g.fill(); g.stroke(); }),
   z: tex(g => { g.beginPath(); g.moveTo(34, 32); g.lineTo(94, 32); g.lineTo(34, 96); g.lineTo(94, 96); g.strokeStyle = '#3b2a35'; g.lineWidth = 30; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 14; g.stroke(); }),
   star: tex(g => { g.fillStyle = '#ffd84a'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * PI / 5 - PI / 2, q = i % 2 ? 25 : 54; g.lineTo(64 + cos(a) * q, 66 + sin(a) * q); } g.closePath(); g.fill(); g.stroke(); }),
+  bang: tex(g => { g.beginPath(); g.moveTo(64, 26); g.lineTo(64, 70); g.moveTo(64, 101); g.lineTo(64, 102); g.strokeStyle = '#3b2a35'; g.lineWidth = 36; g.stroke(); g.strokeStyle = '#ffd84a'; g.lineWidth = 19; g.stroke(); }),
+  drop: tex(g => { g.fillStyle = '#7fd0ff'; g.strokeStyle = '#3b2a35'; g.lineWidth = 9; g.beginPath(); g.moveTo(64, 14); g.quadraticCurveTo(108, 70, 98, 88); g.arc(64, 82, 34, 0.15, PI - 0.15); g.quadraticCurveTo(20, 66, 64, 14); g.fill(); g.stroke(); }),
   wave: tex(g => { for (const [w, c] of [[17, '#3b2a35'], [8, '#ffd84a']]) for (const m of [0, PI]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(64, 64, 48, m - .65, m + .65); g.stroke(); } }),
 };
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(86, 104).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: T.shadow, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
@@ -207,7 +211,7 @@ function emit(kind, x, y, z, o) {
 // ---------- behaviour ----------
 const VIEW = 440;                              // car-sized units visible across the canvas
 let scale = 1, S = VIEW, parked = false;
-const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0 };
+const st = { x: 200, z: 300, h: 0, v: 0, steer: 0, hop: 0, vhop: 0, spin: 0, still: 0, t: 0, near: true, dustT: 0, waveT: 0, zT: 0, blink: 2, pitch: 0, roll: 0, sleep: 0, dizzy: 0, turbo: 0, low: false, tired: 0, charge: 0, cough: 2, remind: 0, nudge: 0, held: null, dropped: false, slide: null, sway: 0, vsway: 0, lift: 0, squish: 0, vsquish: 0, sweatT: 0 };
 const cur = { x: 200, y: 200, dir: 0, flips: 0, flipT: 0 };
 
 function resize() {
@@ -222,6 +226,23 @@ function setCursor(p) {
   if (abs(dx) > 14 && Math.sign(dx) !== cur.dir) { cur.dir = Math.sign(dx); cur.flips++; cur.flipT = 0.35; }
   if (hypot(dx, p.y - cur.y) > 2) st.still = 0;
   cur.x = p.x; cur.y = p.y;
+}
+// picking the parked car up with the mouse
+function touching(p) {
+  const x = (p.x - st.x * scale) / scale, y = (p.y - st.z * SY * scale) / scale;
+  return abs(x) < 42 && y > -58 && y < 20 || abs(x) < 24 && y > -94 && y < 20;
+}
+function grab() {
+  if (!parked || st.held) return;
+  st.held = { ox: st.x * scale - cur.x, oy: st.z * SY * scale - cur.y, x: cur.x, vx: 0 };
+  st.slide = null; st.v = 0; st.vhop = 0; st.still = 0;
+  st.vsquish = 5; st.sweatT = 0.5; emit('bang', st.x + 34, 74, st.z, { vy: 26, from: 16, to: 34, life: 0.7 });
+}
+function release() {
+  if (!st.held) return;
+  const d = carScreen(cur.x, cur.y); st.held = null; st.dropped = true; st.vhop = 0; st.still = 0;
+  // land fully on the screen it was dropped on
+  st.slide = { x: clamp(st.x * scale, d.x + 45 * scale, d.x + d.width - 45 * scale) / scale, z: clamp(st.z * SY * scale, d.y + 90 * scale, d.y + d.height - 18 * scale) / SY / scale };
 }
 function happy() {
   if (st.hop > 0 || st.spin) return;
@@ -253,12 +274,13 @@ function step(dt) {
     if (c.up > 0 || c.v) { c.v -= 1500 * dt; c.up += c.v * dt; if (c.up <= 0) { c.up = 0; c.v = c.v < -160 ? -c.v * 0.32 : 0; } }
     const d = hypot(c.x - st.x, c.z - st.z); if (!can || c.eaten || (!can.eaten && d < can.d)) { can = c; } c.d = d;
   }
+  if (st.held) can = null;
   const stop = can ? 58 : 82, start = can ? 60 : 125;
   const tx = can ? can.x : cur.x / scale, tz = can ? can.z : cur.y / SY / scale;
   let dx = tx - st.x, dz = tz - st.z, dist = hypot(dx, dz);
   const door = !st.near && screens.length > 1 && doorway(tx * scale, tz * SY * scale);
   if (door) { const gx = door.x / scale, gz = door.y / SY / scale; dx = gx - st.x; dz = gz - st.z; dist = hypot(dx, dz) + hypot(tx - gx, tz - gz); }
-  const stay = parked && !can;
+  const stay = st.held || parked && !can;
   if (can) st.still = 0;
   if (can && (can.eaten || (st.near && dist <= start && can.up === 0 && st.v < 60 && !st.dizzy))) {
     can.eaten += dt / 1.1;                                    // glug glug
@@ -283,13 +305,34 @@ function step(dt) {
   }
   st.h = wrap(st.h + turn * dt);
   st.x += sin(st.h) * st.v * dt; st.z += cos(st.h) * st.v * dt;
+  let tug = 0;
+  if (st.held) {
+    const g = st.held, vx = g.vx + ((cur.x - g.x) / scale / max(dt, 0.004) - g.vx) * (1 - exp(-dt * 16));
+    tug = clamp((vx - g.vx) / max(dt, 0.004), -9000, 9000); g.vx = vx; g.x = cur.x;
+    st.x = (cur.x + g.ox) / scale; st.z = (cur.y + g.oy) / SY / scale; st.v = 0; st.still = 0;
+  } else if (st.slide) {
+    const k = 1 - exp(-dt * 14); st.x += (st.slide.x - st.x) * k; st.z += (st.slide.z - st.z) * k;
+    if (hypot(st.slide.x - st.x, st.slide.z - st.z) < 0.5) st.slide = null;
+  }
+  // stretches as it leaves the ground, squishes when it lands
+  st.lift += ((st.held ? 1 : 0) - st.lift) * (1 - exp(-dt * (st.held ? 12 : 20)));
+  st.vsquish += (((st.held ? 0.13 : 0) - st.squish) * 260 - st.vsquish * 11) * dt; st.squish = clamp(st.squish + st.vsquish * dt, -0.32, 0.32);
+  if (!st.held && abs(st.squish) < 0.002 && abs(st.vsquish) < 0.03) st.squish = st.vsquish = 0;
+  if (st.held && abs(st.held.vx) > 260 && (st.sweatT -= dt) < 0) { const s = -Math.sign(st.held.vx); st.sweatT = 0.16; emit('drop', st.x + s * 24, 72, st.z, { vx: s * 70, vy: 34, from: 9, to: 15, life: 0.5 }); }
+  // dangles like a toy held by its roof
+  st.vsway += ((st.held ? clamp(-st.held.vx / 1500, -0.5, 0.5) - st.sway : -st.sway * 2.5) * 130 - st.vsway * (st.held ? 7 : 16)) * dt; st.sway += st.vsway * dt;
+  if (!st.held && abs(st.sway) < 0.002 && abs(st.vsway) < 0.02) st.sway = st.vsway = 0;
   const acc = clamp((st.v - v0) / max(dt, 1e-3), -2500, 2500), side = turn * st.v;
   st.steer += (clamp(turn * 0.22, -0.55, 0.55) - st.steer) * (1 - exp(-dt * 14));
 
   // squishy suspension
   st.pitch += (clamp(-acc / 9000, -0.16, 0.16) - st.pitch) * (1 - exp(-dt * 10));
   st.roll += (clamp(side / 26000, -0.17, 0.17) - st.roll) * (1 - exp(-dt * 10));
-  if (st.vhop || st.hop > 0) { st.hop += st.vhop * dt; st.vhop -= 620 * dt; if (st.hop <= 0) { st.hop = 0; st.vhop = 0; } }
+  if (st.held) st.hop += (32 - st.hop) * (1 - exp(-dt * 14));
+  else if (st.vhop || st.hop > 0) { st.hop += st.vhop * dt; st.vhop -= 620 * dt; if (st.hop <= 0) {
+      st.hop = 0; st.vhop = 0;
+      if (st.dropped) { st.dropped = false; st.vhop = 75; st.vsquish = -7; for (const s of [-1, 1]) for (const k of [0, 1]) emit('dust', st.x + s * 26, 5, st.z + 8, { vx: s * (40 + k * 35), vy: 12 + k * 14, from: 7, to: 20, life: 0.45 }); }
+    } }
   if (st.spin) st.spin = max(0, st.spin - dt * 10.5);
   const drowsy = st.near && st.still > 7 && !st.dizzy, asleep = drowsy && st.still > 14; st.sleep += ((asleep ? 1 : drowsy ? 0.45 : 0) - st.sleep) * (1 - exp(-dt * (drowsy ? 2 : 8)));
   preview = max(0, preview - dt); st.turbo = max(0, st.turbo - dt); st.charge = max(0, st.charge - dt);
@@ -311,15 +354,15 @@ function step(dt) {
   }
   const breathe = eating ? sin(st.t * 24) * 0.05 : st.near ? sin(st.t * (asleep ? 1.8 : 4.2)) * 0.022 : sin(st.t * 38) * 0.008 * min(1, st.v / 200);
 
-  car.rotation.y = st.h + st.spin; car.position.y = st.hop;
-  body.rotation.set(st.pitch + (eating ? 0.1 : 0) + woozy * cos(st.t * 7) * 0.1, 0, st.roll + woozy * sin(st.t * 7) * 0.14); body.position.y = -3.5 * max(st.sleep, st.tired * 0.7); body.scale.set(1 - breathe * 0.6, 1 + breathe, 1 - breathe * 0.6);
+  car.rotation.y = st.h + st.spin; car.position.y = st.hop; car.rotation.z = st.sway; car.position.x = sin(st.sway) * 50;
+  body.rotation.set(st.pitch + (eating ? 0.1 : 0) + woozy * cos(st.t * 7) * 0.1, 0, st.roll + woozy * sin(st.t * 7) * 0.14); body.position.y = -3.5 * max(st.sleep, st.tired * 0.7); { const q = breathe + st.squish; body.scale.set(1 - q * 0.6, 1 + q, 1 - q * 0.6); } gasp.visible = st.lift > 0.5; smile.visible = !gasp.visible;
   shadow.rotation.y = car.rotation.y; shadow.scale.setScalar(1 - min(0.35, st.hop / 90));
-  for (const w of wheels) { w.w.rotation.x += st.v * dt / 11; if (w.front) w.pivot.rotation.y = st.steer; }
+  for (const w of wheels) { w.w.rotation.x += (st.held ? 90 + 60 * sin(st.t * 9 + w.pivot.position.x) : st.v) * dt / 11; if (w.front) w.pivot.rotation.y = st.steer; w.pivot.position.y = 11 - 7 * st.lift + st.lift * 2 * sin(st.t * 11 + w.pivot.position.x + w.pivot.position.z); w.pivot.rotation.z = Math.sign(w.pivot.position.x) * 0.24 * st.lift; }
 
   // antenna spring reacts to acceleration, cornering and hops
   for (let i = 0, n = 4, d = dt / n; i < n; i++) {
     bend.vz += (-acc * 0.85 - bend.z * 210 - bend.vz * 5.2 + sin(st.t * 3) * 260) * d;
-    bend.vx += (-side * 0.75 - bend.x * 210 - bend.vx * 5.2 + st.vhop * 4) * d;
+    bend.vx += (-side * 0.75 - tug * 0.25 - bend.x * 210 - bend.vx * 5.2 + st.vhop * 4) * d;
     bend.x = clamp(bend.x + bend.vx * d, -26, 26); bend.z = clamp(bend.z + bend.vz * d, -26, 26);
   }
   const droop = max(st.sleep, st.tired) * 14, bx = bend.x - droop, lean = hypot(bx, bend.z), up = Math.sqrt(max(100, ROD * ROD - lean * lean));
@@ -332,7 +375,7 @@ function step(dt) {
 
   // eyes: look toward the pointer, blink, doze
   st.blink -= dt; if (st.blink < -0.13) st.blink = 1.6 + rnd() * 3;
-  const lid = min(st.blink < 0 ? 0.08 : 1, 1 - st.sleep * 0.9, 1 - st.tired * 0.42);
+  const lid = st.held ? 1.22 : min(st.blink < 0 ? 0.08 : 1, 1 - st.sleep * 0.9, 1 - st.tired * 0.42);
   const rel = wrap(Math.atan2(dx, dz) - st.h), lx = sin(rel) * 2.1, ly = st.near ? clamp(-dz / 90, -1, 1) * 2 : 0;
   stars.forEach((s, i) => { s.visible = st.dizzy > 0; const a = st.t * 5 + i * 2.1; s.position.set(cos(a) * 32, 68 + st.hop, sin(a) * 26); s.material.opacity = min(1, st.dizzy * 3); });
   if (st.dizzy) pupils.forEach((p, i) => { const a = st.t * 13 + i * PI; p.position.x = cos(a) * 2.4; p.position.y = sin(a) * 2.8; });
@@ -368,15 +411,15 @@ function draw() {
 }
 function settings(s) {
   paint.color.setHex(COLORS[s.color] || COLORS.red);
-  const k = s.size || 1, old = scale; st.x *= scale / k; st.z *= scale / k; scale = k; parked = !!s.parked; resize(); photographCan();
+  const k = s.size || 1, old = scale; st.x *= scale / k; st.z *= scale / k; scale = k; parked = !!s.parked; if (!parked) release(); resize(); photographCan();
   for (const c of cans) { c.x *= old / k; c.z *= old / k; c.img.src = canPic; }
 }
 settings({});
-window.pet = { where: () => ({ x: st.x * scale, y: st.z * SY * scale }), step, draw, setCursor, settings, happy, dizzy, dropCan, remind, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
+window.pet = { where: () => ({ x: st.x * scale, y: st.z * SY * scale }), step, draw, setCursor, settings, happy, dizzy, dropCan, remind, grab, release, touching, battery, showLow: () => { preview = 9; st.still = 0; st.turbo = 0; }, cans, st };
 
 if (window.desk) {
-  const busy = () => !st.near || st.v > 5 || st.hop || st.spin || st.dizzy || cans.length || preview || st.remind;
-  let owed = 0, dirty = false;
+  const busy = () => !st.near || st.v > 5 || st.hop || st.spin || st.dizzy || cans.length || preview || st.remind || st.held || st.slide || st.sway || st.squish || st.lift > 0.01;
+  let owed = 0, dirty = false, hover = false;
   window.desk.on('settings', settings);
   window.desk.on('world', w => {
     screens = w.screens; me = w.me; seed = w.seed;
@@ -386,6 +429,9 @@ if (window.desk) {
   window.desk.on('battery', b => battery(b.level, b.charging));
   window.desk.on('tick', t => {
     if (t.x !== cur.x || t.y !== cur.y) setCursor(t);
+    // this window only takes the mouse while the pointer is on the parked car; otherwise clicks pass through
+    if (!st.held) { const on = parked && carScreen(t.x, t.y) === screens[me] && touching(t); if (on !== hover) window.desk.send('hover', hover = on); }
+    document.documentElement.style.cursor = st.held ? 'grabbing' : hover ? 'grab' : '';
     // full speed while driving, about 30fps parked, 12fps asleep
     owed = min(owed + t.dt, 0.12);
     if (owed < (busy() ? 0 : st.sleep > 0.95 ? 0.075 : 0.025)) return;
@@ -393,5 +439,10 @@ if (window.desk) {
     owed = 0;
     if (!dirty) { dirty = true; requestAnimationFrame(() => { dirty = false; draw(); }); }
   });
-  navigator.getBattery?.().then(b => { const f = () => window.desk.battery({ level: b.level, charging: b.charging }); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); });
+  let mine = false;
+  const letGo = () => { if (mine) { mine = false; window.desk.send('release'); } };
+  addEventListener('pointerdown', e => { if (e.button === 0 && hover) { mine = true; document.documentElement.setPointerCapture(e.pointerId); window.desk.send('grab'); } });
+  addEventListener('pointermove', e => { if (!(e.buttons & 1)) letGo(); });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(n, letGo);
+  navigator.getBattery?.().then(b => { const f = () => window.desk.send('battery', { level: b.level, charging: b.charging }); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); });
 }

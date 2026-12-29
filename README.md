@@ -10,6 +10,7 @@ A tiny remote-control car that drives after your mouse.
 
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4fb3ff?style=flat-square)
 ![Made with Electron and three.js](https://img.shields.io/badge/made%20with-Electron%20%2B%20three.js-ff8fc0?style=flat-square)
+[![Buy me a coffee](https://img.shields.io/badge/buy%20me%20a-coffee-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/lunaequinx)
 ![MIT licence](https://img.shields.io/badge/licence-MIT-4fd6a8?style=flat-square)
 
 <img src="docs/vroomlet.gif" width="800" alt="Vroomlet chases the mouse pointer, hops with hearts, drinks a fuel can, holds up a Drink water sign, gets dizzy and falls asleep">
@@ -18,7 +19,7 @@ A tiny remote-control car that drives after your mouse.
 
 ## Meet Vroomlet
 
-Vroomlet drives over whatever you're doing without getting in the way: your clicks go straight through it. When you stop, it turns round, looks at you and blinks. Its antenna wobbles with every start, stop and corner.
+Vroomlet drives over whatever you're doing without getting in the way: your clicks go straight through it, unless you park it to pick it up. When you stop, it turns round, looks at you and blinks. Its antenna wobbles with every start, stop and corner.
 
 <table>
 <tr>
@@ -32,6 +33,14 @@ Vroomlet drives over whatever you're doing without getting in the way: your clic
 <td align="center"><img src="docs/break.png" width="220" alt="Vroomlet holding a sign that says Time to stretch"><br><b>Caring</b><br>Reminds you to take a break</td>
 </tr>
 </table>
+
+## Pick him up
+
+<div align="center">
+<img src="docs/pickup.png" width="260" alt="Vroomlet dangling in the air with wide eyes, held by the mouse">
+</div>
+
+Park Vroomlet from the menu, then drag him with the mouse. He dangles, kicks his wheels and lands with a bounce wherever you let go, even on another screen.
 
 ## Pick a colour
 
@@ -57,12 +66,13 @@ Vroomlet's icon sits near the clock, sometimes under the **^** arrow.
 |---|---|
 | Left-click the icon | Drops a fuel can (up to 5 at once) |
 | Right-click the icon | Opens the menu |
+| Drag Vroomlet while he's parked | Picks him up and moves him |
 
 From the menu you can change the colour and size, park Vroomlet, set break reminders (every 30 minutes, hour or 2 hours, or off), start it with Windows, or quit.
 
 ## Privacy
 
-Vroomlet has no accounts, tracking or network features. It reads the mouse position, the battery level, and how long the PC has been idle (for break reminders). It doesn't read your keyboard, clicks or screen. Your settings are saved in one small file on your PC.
+Vroomlet has no accounts, tracking or network features. (The coffee link in the menu just opens your browser.) It reads the mouse position, the battery level, and how long the PC has been idle (for break reminders). It doesn't read your keyboard or screen, and the only clicks it sees are the ones on Vroomlet while he's parked. Your settings are saved in one small file on your PC.
 
 ## Build it yourself
 
@@ -82,6 +92,10 @@ npm run package    # make dist/Vroomlet-win32-x64/Vroomlet.exe
 | `tools/` | Makes the pictures on this page (`npm run media`, needs Python and Pillow) |
 
 Everything is drawn in code, so there are no image files to edit. To add a colour, put it in `COLORS` in `src/car.js` and in the colour menu in `main.js`.
+
+## Support
+
+Vroomlet is free. If he makes you smile, you can [buy me a coffee](https://buymeacoffee.com/lunaequinx) ☕
 
 ## Credits
 

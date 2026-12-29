@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, powerMonitor, ipcMain, shell } = require('electron');
 const path = require('path'), fs = require('fs');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -22,11 +22,11 @@ function menu() {
     { label: 'Preview low battery look', click: () => act('showLow') }, { type: 'separator' },
     { label: 'Colour', submenu: radio('color', [['Cherry red', 'red'], ['Sky blue', 'blue'], ['Mint', 'mint'], ['Bubblegum', 'pink'], ['Sunny yellow', 'yellow']]) },
     { label: 'Size', submenu: radio('size', [['Small', 0.7], ['Medium', 1], ['Large', 1.4]]) },
-    { label: 'Park (stop following)', type: 'checkbox', checked: settings.parked, click: i => apply({ parked: i.checked }) },
+    { label: 'Park (then drag him with the mouse)', type: 'checkbox', checked: settings.parked, click: i => apply({ parked: i.checked }) },
   ];
   items.push({ label: 'Break reminder', submenu: [...radio('breakEvery', [['Every 30 minutes', 30], ['Every hour', 60], ['Every 2 hours', 120], ['Off', 0]]), { type: 'separator' }, { label: 'Show me one now', click: () => act('remind') }] });
   if (app.isPackaged) items.push({ label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) });
-  items.push({ type: 'separator' }, { label: 'Quit', click: () => app.quit() });
+  items.push({ type: 'separator' }, { label: 'Buy me a coffee ☕', click: () => shell.openExternal('https://buymeacoffee.com/lunaequinx') }, { label: 'Quit', click: () => app.quit() });
   return Menu.buildFromTemplate(items);
 }
 
@@ -70,6 +70,9 @@ app.whenReady().then(() => {
   let timer;
   const rebuild = () => { clearTimeout(timer); timer = setTimeout(() => { if (layout() !== current) openWindows(); }, 700); };
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, rebuild);
+  ipcMain.on('hover', (e, on) => BrowserWindow.fromWebContents(e.sender)?.setIgnoreMouseEvents(!on));
+  ipcMain.on('grab', () => { if (settings.parked) act('grab'); });
+  ipcMain.on('release', () => act('release'));
   ipcMain.on('battery', (e, b) => { battery = b; if (ready && e.sender === wins[0]?.webContents) send('battery', b); });
 
   // counts only time spent at the PC; five minutes away counts as a break

@@ -18,7 +18,7 @@ def rounded(im, r):
 def tile(n, box):
     im = Image.open(M + f't-{n}.png').convert('RGB'); k = im.width / 800
     return im.crop([int(v * k) for v in box]).resize(((box[2] - box[0]) * 3 // 2, (box[3] - box[1]) * 3 // 2), Image.LANCZOS)
-for n in ['happy', 'dizzy', 'fuel', 'battery', 'break', 'sleep']:
+for n in ['happy', 'dizzy', 'fuel', 'battery', 'break', 'sleep', 'pickup']:
     rounded(tile(n, (240, 40, 560, 360)), 40).save(f'docs/{n}.png', optimize=True)
 W = Image.new('RGBA', (1500, 330), (0, 0, 0, 0))
 for i, n in enumerate(['red', 'blue', 'mint', 'pink', 'yellow']):
